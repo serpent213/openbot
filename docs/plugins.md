@@ -333,6 +333,21 @@ diff. The core drops a patch longer than 64,000 characters and sets
 `patch_truncated: true` instead, so never cut one yourself. Claude Code's comes from its
 `tool_use_result` (`cli_agents/patch.py`).
 
+A parser may also emit these, all optional (see `StreamParser`'s docstring):
+
+- `parent_id` on `tool_call` and `tool_result`: the call that started the subagent making
+  this call. The run log nests it under that call.
+- `("tool_progress", {tool_call_id, content?, label?, elapsed_s?})`: a running call's
+  output so far (whole, not a delta), what it is doing, or how long it has run. It is
+  shown live and never stored. Throttle it to a few updates per second.
+- `("notice", {level, kind, text})`: `level` is `info`, `warn` or `error`; `kind` names
+  what happened (`compaction`, `retry`, `rate_limit`, `permission_denied`,
+  `model_fallback`, …). It is stored as a run event, and `warn` and `error` also go to
+  the activity log.
+- `("todos", [{content, status}])`: the agent's whole current plan, with `status`
+  `pending`, `in_progress` or `completed`. It replaces the bot's todo list for the
+  thread, like the native `todo_write` tool, so the thread's todo panel shows it.
+
 Coding bots retain normal Openbot identities and participate through `@mentions`.
 Internal bots can update boards/ledgers and delegate implementation to them; coding
 bots can mention the coordinator in their final reply. A final reply that mentions

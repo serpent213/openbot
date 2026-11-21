@@ -17,7 +17,16 @@ import pytest
 from langchain_core.messages import AIMessage, HumanMessage
 from sqlalchemy import select
 
-from openbot.db.models import ActivityLog, Actor, BotProfile, InboxItem, Message, Run, RunEvent
+from openbot.db.models import (
+    ActivityLog,
+    Actor,
+    BotProfile,
+    InboxItem,
+    Message,
+    Run,
+    RunEvent,
+    ThreadTodoList,
+)
 from openbot.runtime import cli_agents
 from openbot.runtime.cli_agents import adapter_for, adapters, base
 
@@ -527,6 +536,41 @@ async def test_edit_patches_are_stored_and_oversized_ones_dropped(settings, fake
     small, big = [e.payload for e in await events(services, run.id) if e.type == "tool_result"]
     assert small["patch"] == "--- a.py\n+++ a.py\n@@ -1,1 +1,1 @@\n-a\n+b\n" and "patch_truncated" not in small
     assert "patch" not in big and big["patch_truncated"] is True
+
+async def test_progress_is_live_only_notices_are_stored_and_plans_become_the_todo_list(settings, fake):
+    home, exe = fake
+    settings.claude_code_path = str(exe)
+    todo = json.dumps({"type": "assistant", "session_id": SESSION, "parent_tool_use_id": None, "message": {"content": [
+        {"type": "tool_use", "id": "t1", "name": "TodoWrite", "input": {"todos": [{"content": "Fix it", "status": "in_progress"}]}}]}})
+    progress = json.dumps({"type": "tool_progress", "session_id": SESSION, "tool_use_id": "t1", "tool_name": "TodoWrite",
+                           "parent_tool_use_id": None, "elapsed_time_seconds": 3})
+    compacted = json.dumps({"type": "system", "subtype": "compact_boundary", "session_id": SESSION,
+                            "compact_metadata": {"trigger": "auto", "pre_tokens": 1000}})
+    retry = json.dumps({"type": "system", "subtype": "api_retry", "session_id": SESSION, "attempt": 1, "max_retries": 3,
+                        "retry_delay_ms": 1000, "error_status": 529, "error": "overloaded"})
+    script(home, {"lines": [init_line(), todo, progress, compacted, retry, result_line("done")]})
+    services, eng, t, run = await make(settings)
+    seen = []
+    async with services.bus.subscribe(t.id) as q:
+        await services.runner.execute(run.id)
+        while not q.empty():
+            seen.append(q.get_nowait())
+    stored = [e for e in await events(services, run.id)]
+    assert "tool_progress" not in {e.type for e in stored}
+    assert [e.payload for e in stored if e.type == "notice"] == [
+        {"level": "info", "kind": "compaction", "text": "Context compacted automatically (1,000 tokens before)"},
+        {"level": "warn", "kind": "retry", "text": "API request failed (529), retrying in 1 s (attempt 1 of 3)"}]
+    live = [ev["data"] for ev in seen if ev["event"] == "run.event" and ev["data"].get("type") == "tool_progress"]
+    assert live == [{"run_id": run.id, "type": "tool_progress", "payload": {"tool_call_id": "t1", "elapsed_s": 3.0}}]
+    plans = [ev["data"] for ev in seen if ev["event"] == "todos.updated"]
+    assert plans == [{"actor_id": eng.id, "handle": "eng", "todos": [{"content": "Fix it", "status": "in_progress"}]}]
+    async with services.session_factory() as s:
+        [row] = (await s.execute(select(ThreadTodoList))).scalars().all()
+    assert (row.thread_id, row.actor_id, row.items) == (t.id, eng.id, [{"content": "Fix it", "status": "in_progress"}])
+    async with services.session_factory() as s:
+        warned = (await s.execute(select(ActivityLog).where(ActivityLog.event == "run.notice"))).scalars().all()
+    assert [a.summary for a in warned] == ["API request failed (529), retrying in 1 s (attempt 1 of 3)"]
+
 
 async def test_follow_up_resumes_the_session_with_only_new_messages(settings, fake):
     home, exe = fake

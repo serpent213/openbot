@@ -5,6 +5,7 @@ import json
 import ntpath
 import posixpath
 import re
+import time
 from collections.abc import Mapping
 from typing import Any
 
@@ -96,6 +97,62 @@ def _tool_result_text(content: Any) -> str:
     return "" if content is None else json.dumps(content, default=str)
 
 
+_TASK_CREATED = re.compile(r"Task #(?P<id>\w+) created successfully: (?P<subject>.+)")
+
+
+def _system_event(event: dict) -> list[tuple[str, Any]]:
+    """Claude's system messages that the run log shows: progress of a running Bash command or
+    subagent, and notices (compaction, API retries, denied permissions, model fallback)."""
+    sub = event.get("subtype")
+    if sub in ("task_started", "task_progress") and isinstance(event.get("tool_use_id"), str):
+        update: dict[str, Any] = {"tool_call_id": event["tool_use_id"]}
+        if isinstance(event.get("description"), str) and event["description"].strip():
+            update["label"] = event["description"]
+        usage = event.get("usage") if isinstance(event.get("usage"), dict) else {}
+        if isinstance(usage.get("duration_ms"), int | float):
+            update["elapsed_s"] = usage["duration_ms"] / 1000
+        return [("tool_progress", update)]
+    if sub == "compact_boundary":
+        meta = event.get("compact_metadata") if isinstance(event.get("compact_metadata"), dict) else {}
+        before, after = meta.get("pre_tokens"), meta.get("post_tokens")
+        size = f" ({before:,} → {after:,} tokens)" if isinstance(before, int) and isinstance(after, int) else \
+            f" ({before:,} tokens before)" if isinstance(before, int) else ""
+        how = "automatically" if meta.get("trigger") == "auto" else "on request"
+        return [("notice", {"level": "info", "kind": "compaction", "text": f"Context compacted {how}{size}"})]
+    if sub == "api_retry":
+        status = event.get("error_status")
+        delay = event.get("retry_delay_ms")
+        text = "API request failed" + (f" ({status})" if status else "") + ", retrying" + \
+            (f" in {delay / 1000:.0f} s" if isinstance(delay, int | float) else "") + \
+            (f" (attempt {event['attempt']} of {event['max_retries']})"
+             if isinstance(event.get("attempt"), int) and isinstance(event.get("max_retries"), int) else "")
+        return [("notice", {"level": "warn", "kind": "retry", "text": text})]
+    if sub == "permission_denied":
+        tool = event.get("tool_name") if isinstance(event.get("tool_name"), str) else "a tool"
+        return [("notice", {"level": "warn", "kind": "permission_denied", "text": f"Permission denied: {tool}"})]
+    if sub == "model_refusal_fallback":
+        original, fallback = event.get("original_model"), event.get("fallback_model")
+        text = "The model declined; " + (f"switched from {original} to {fallback}" if original and fallback else "switched to the fallback model")
+        return [("notice", {"level": "warn", "kind": "model_fallback", "text": text})]
+    if sub == "model_refusal_no_fallback":
+        return [("notice", {"level": "error", "kind": "model_fallback", "text": "The model declined and has no fallback model"})]
+    return []
+
+
+def _rate_limit(info) -> list[tuple[str, Any]]:
+    """A notice when a claude.ai rate limit is close or reached; "allowed" says nothing."""
+    if not isinstance(info, dict) or info.get("status") not in ("allowed_warning", "rejected"):
+        return []
+    which = str(info.get("rateLimitType") or "").replace("_", " ")
+    used = info.get("utilization")
+    resets = info.get("resetsAt")
+    when = time.strftime(" until %Y-%m-%d %H:%M UTC", time.gmtime(resets)) if isinstance(resets, int | float) else ""
+    if info["status"] == "rejected":
+        return [("notice", {"level": "error", "kind": "rate_limit", "text": f"Rate limit reached{f' ({which})' if which else ''}{when}"})]
+    share = f", {used:.0%} used" if isinstance(used, int | float) and used <= 1 else ""
+    return [("notice", {"level": "warn", "kind": "rate_limit", "text": f"Rate limit close{f' ({which}{share})' if which else share}"})]
+
+
 class ClaudeStream(StreamParser):
     def __init__(self, session_id_re: re.Pattern[str]) -> None:
         self._session_id_re = session_id_re
@@ -103,6 +160,8 @@ class ClaudeStream(StreamParser):
         self.result: dict | None = None
         self.texts: list[str] = []
         self._tool_names: dict[str, str] = {}
+        self._tool_inputs: dict[str, dict] = {}      # TaskUpdate calls, applied when they succeed
+        self._tasks: dict[str, dict] = {}            # the TaskCreate/TaskUpdate plan, by task id
 
     def feed(self, event: dict) -> list[tuple[str, Any]]:
         out: list[tuple[str, Any]] = []
@@ -114,8 +173,18 @@ class ClaudeStream(StreamParser):
         if kind == "system" and event.get("subtype") == "init":
             # What the CLI says about itself; apiKeySource names where its credential came from, not the key.
             out.append(("init", {k: event[k] for k in ("model", "permissionMode", "apiKeySource") if isinstance(event.get(k), str)}))
+        elif kind == "system":
+            out += _system_event(event)
+        elif kind == "rate_limit_event":
+            out += _rate_limit(event.get("rate_limit_info"))
+        elif kind == "tool_progress" and isinstance(event.get("tool_use_id"), str):
+            elapsed = event.get("elapsed_time_seconds")
+            out.append(("tool_progress", {"tool_call_id": event["tool_use_id"],
+                                          **({"elapsed_s": elapsed} if isinstance(elapsed, int | float) else {})}))
         # Messages of a subagent carry the id of the tool call that started it; its text is not the reply.
-        main_chain = not event.get("parent_tool_use_id")
+        parent = event.get("parent_tool_use_id")
+        parent = parent if isinstance(parent, str) and parent else None
+        main_chain = parent is None
         if kind == "stream_event" and main_chain:
             ev = event.get("event") or {}
             delta = ev.get("delta") or {}
@@ -130,8 +199,14 @@ class ClaudeStream(StreamParser):
                     out.append(("text", block["text"]))
                 elif block.get("type") == "tool_use":
                     call_id, name = str(block.get("id", "")), str(block.get("name", "tool"))
+                    args = block.get("input") or {}
                     self._tool_names[call_id] = name
-                    out.append(("tool_call", {"id": call_id, "name": name, "args": block.get("input") or {}}))
+                    out.append(("tool_call", {"id": call_id, "name": name, "args": args, **({"parent_id": parent} if parent else {})}))
+                    if name == "TodoWrite" and isinstance(args, dict) and isinstance(args.get("todos"), list):
+                        out.append(("todos", [{"content": t.get("content"), "status": t.get("status")}
+                                              for t in args["todos"] if isinstance(t, dict)]))
+                    elif name == "TaskUpdate" and isinstance(args, dict):
+                        self._tool_inputs[call_id] = args
         elif kind == "user":
             content = (event.get("message") or {}).get("content")
             blocks = [b for b in content if isinstance(b, dict) and b.get("type") == "tool_result"] \
@@ -141,16 +216,44 @@ class ClaudeStream(StreamParser):
                 name = self._tool_names.get(call_id, "tool")
                 payload = {"tool_call_id": call_id, "name": name,
                            "status": "error" if block.get("is_error") else "success",
-                           "content": _tool_result_text(block.get("content"))}
+                           "content": _tool_result_text(block.get("content")),
+                           **({"parent_id": parent} if parent else {})}
                 # tool_use_result is the tool's whole output and belongs to the event, so it is only
                 # attributable when the event carries a single result.
                 patch = claude_patch(name, event.get("tool_use_result")) if len(blocks) == 1 else None
                 if patch:
                     payload["patch"] = patch
                 out.append(("tool_result", payload))
+                if name in ("TaskCreate", "TaskUpdate") and payload["status"] == "success":
+                    out += self._plan(name, call_id, payload["content"], event.get("tool_use_result") if len(blocks) == 1 else None)
         elif kind == "result":
             self.result = event
         return out
+
+    def _plan(self, name: str, call_id: str, content: str, result) -> list[tuple[str, Any]]:
+        """Claude's task tools as the bot's todo list: TaskCreate adds a pending task under the id its
+        result names, TaskUpdate changes status or subject ("deleted" removes the task)."""
+        if name == "TaskCreate":
+            task = result.get("task") if isinstance(result, dict) else None
+            if isinstance(task, dict) and task.get("id") is not None and isinstance(task.get("subject"), str):
+                task_id, subject = str(task["id"]), task["subject"]
+            elif m := _TASK_CREATED.match(content):
+                task_id, subject = m["id"], m["subject"]
+            else:
+                return []
+            self._tasks[task_id] = {"content": subject, "status": "pending"}
+        else:
+            args = self._tool_inputs.pop(call_id, {})
+            task = self._tasks.get(str(args.get("taskId")))
+            if task is None:
+                return []
+            if args.get("status") == "deleted":
+                del self._tasks[str(args["taskId"])]
+            elif args.get("status") in ("pending", "in_progress", "completed"):
+                task["status"] = args["status"]
+            if isinstance(args.get("subject"), str) and args["subject"].strip():
+                task["content"] = args["subject"]
+        return [("todos", [dict(t) for t in self._tasks.values()])]
 
     def usage_so_far(self) -> dict[str, int | float] | None:
         return result_usage(self.result) if self.result else None

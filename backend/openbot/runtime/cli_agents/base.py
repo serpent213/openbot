@@ -96,8 +96,18 @@ class TurnResult:
 
 class StreamParser(ABC):
     """Turns one CLI's events into run-level actions: ("session", id), ("init", {...}), ("delta", text),
-    ("text", text), ("tool_call", {id, name, args}) and ("tool_result", {tool_call_id, name, status,
-    content, patch?}). `patch` is optional unified-diff text for a file edit (see cli_agents/patch.py).
+    ("text", text), ("tool_call", {id, name, args, parent_id?}) and ("tool_result", {tool_call_id, name,
+    status, content, patch?, parent_id?}). `patch` is optional unified-diff text for a file edit (see
+    cli_agents/patch.py); `parent_id` is the call that started the subagent making this call.
+
+    Optional, for CLIs that report them:
+    - ("tool_progress", {tool_call_id, content?, label?, elapsed_s?}): a running call's output so far
+      (whole, not a delta), what it is doing, or how long it has run. Shown live, never stored.
+    - ("notice", {level: info|warn|error, kind, text}): something worth a line in the run log, such as
+      a context compaction, an API retry or a denied permission.
+    - ("todos", [{content, status: pending|in_progress|completed}]): the agent's whole current plan;
+      it replaces the bot's todo list for the thread, like the native todo_write tool.
+
     Pure, so tests feed it recorded lines."""
 
     session_id: str | None = None

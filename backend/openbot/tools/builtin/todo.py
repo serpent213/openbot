@@ -118,28 +118,45 @@ async def load_todos(session, thread_id: str, actor_id: str) -> list[dict]:
     return list(row.items) if row is not None else []
 
 
+async def save_todos(services, thread_id: str, actor_id: str, handle: str, items: list[dict]) -> None:
+    """Replace the bot's list for the thread (an empty list removes it) and tell the thread's
+    viewers. Shared by todo_write and the plans that CLI agents report."""
+    async with services.session_factory() as session:
+        row = (await session.execute(select(ThreadTodoList).where(
+            ThreadTodoList.thread_id == thread_id, ThreadTodoList.actor_id == actor_id,
+        ))).scalar_one_or_none()
+        if not items:
+            if row is not None:
+                await session.delete(row)
+        elif row is None:
+            session.add(ThreadTodoList(thread_id=thread_id, actor_id=actor_id, items=items))
+        else:
+            row.items = items
+        await session.commit()
+    await services.bus.publish("todos.updated", thread_id, {"actor_id": actor_id, "handle": handle, "todos": items})
+
+
+def clean_todos(raw) -> list[dict] | None:
+    """A CLI agent's reported plan as todo items, or None when it is not a list of items."""
+    if not isinstance(raw, list):
+        return None
+    items = []
+    for item in raw[:MAX_TODOS]:
+        if not isinstance(item, dict) or not isinstance(item.get("content"), str) or not item["content"].strip():
+            return None
+        status = item.get("status") if item.get("status") in STATUS_MARKERS else "pending"
+        items.append({"content": item["content"].strip()[:MAX_TODO_CHARS], "status": status})
+    return items
+
+
 @tool("todo_write", description=TODO_WRITE_DESCRIPTION)
 async def todo_write(todos: list[TodoItem], runtime: ToolRuntime[RunContext]) -> str:
     if len(todos) > MAX_TODOS:
         return f"error: a todo list can hold at most {MAX_TODOS} items; got {len(todos)}"
     ctx = runtime.context
     items = [{"content": t.content, "status": t.status} for t in todos]
-    async with ctx.services.session_factory() as session:
-        row = (await session.execute(select(ThreadTodoList).where(
-            ThreadTodoList.thread_id == ctx.thread_id, ThreadTodoList.actor_id == ctx.actor_id,
-        ))).scalar_one_or_none()
-        if not items:
-            if row is not None:
-                await session.delete(row)
-        elif row is None:
-            session.add(ThreadTodoList(thread_id=ctx.thread_id, actor_id=ctx.actor_id, items=items))
-        else:
-            row.items = items
-        await session.commit()
-    await ctx.services.bus.publish("todos.updated", ctx.thread_id,
-                                   {"actor_id": ctx.actor_id, "handle": ctx.actor_handle, "todos": items})
+    await save_todos(ctx.services, ctx.thread_id, ctx.actor_id, ctx.actor_handle, items)
     if not items:
         return "Todo list cleared."
     done = sum(1 for i in items if i["status"] == "completed")
     return f"Todo list updated ({done}/{len(items)} completed):\n{render_todos(items)}"
-

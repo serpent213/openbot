@@ -22,8 +22,13 @@ from openbot.runtime.cli_agents.base import (
 )
 from openbot.runtime.delivery import post_message
 from openbot.runtime.providers import default_provider
+from openbot.tools.builtin.todo import clean_todos, save_todos
 
 log = logging.getLogger(__name__)
+
+
+NOTICE_LEVELS = ("info", "warn", "error")
+NOTICE_CAP = 2000
 
 
 def prompt_text(system_prompt) -> str:
@@ -112,6 +117,28 @@ async def execute_cli_turn(runner, adapter: CliAdapter, bot, thread, run, seq: i
                                   summary=f"{payload['name']} -> {payload['status']} ({len(content)} chars)",
                                   name=payload["name"], status=payload["status"], chars=len(content),
                                   content=activity.preview(content))
+        elif kind == "tool_progress":
+            # Live only: the result replaces it, so it is never stored.
+            update = {k: payload[k] for k in ("tool_call_id", "label") if isinstance(payload.get(k), str)}
+            if isinstance(payload.get("content"), str):
+                update["content"] = payload["content"][-TOOL_RESULT_CAP:]
+            if isinstance(payload.get("elapsed_s"), int | float):
+                update["elapsed_s"] = float(payload["elapsed_s"])
+            if update.get("tool_call_id"):
+                await s.bus.publish("run.event", run.thread_id, {"run_id": run.id, "type": "tool_progress", "payload": update})
+        elif kind == "notice":
+            level = payload.get("level") if payload.get("level") in NOTICE_LEVELS else "info"
+            notice = {"level": level, "kind": str(payload.get("kind") or "notice")[:40], "text": str(payload.get("text") or "")[:NOTICE_CAP]}
+            if notice["text"]:
+                log.info("run %s notice %s: %s", run.id, notice["kind"], notice["text"])
+                seq = await runner._record(run, seq, "notice", notice)
+                if level != "info":
+                    await activity.record(s, "run.notice", level="warning", thread_id=run.thread_id, actor_id=run.actor_id,
+                                          run_id=run.id, summary=notice["text"][:200], kind=notice["kind"])
+        elif kind == "todos":
+            items = clean_todos(payload)
+            if items is not None:
+                await save_todos(s, run.thread_id, run.actor_id, bot.handle, items)
         elif kind == "session":
             session_id = payload
             seq = await runner._record(run, seq, "cli_session", {"agent": adapter.provider, "session_id": payload,
