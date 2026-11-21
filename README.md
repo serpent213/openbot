@@ -498,7 +498,9 @@ curl -X POST http://127.0.0.1:8000/api/v1/bots -H 'Content-Type: application/jso
 
 - `model` is passed to the CLI; empty means the CLI's own default.
 - `model_settings.permission` has two levels. `read-only` (default): the CLI gets its `Read`,
-  `Grep` and `Glob` tools and nothing else. `edit`: also `Edit`, `Write` and `NotebookEdit`.
+  `Grep` and `Glob` tools, plus `Agent`, `TaskCreate` and `TaskUpdate`, and nothing else. `edit`:
+  also `Edit`, `Write` and `NotebookEdit`. A subagent gets the same tool list as its bot, and the
+  tasks become the bot's todo list in the thread.
   Both run in the CLI's restricted mode (Claude Code 2.1.248 or later): the file tools stay inside
   the working directory, there is no tool that runs commands or fetches from the web, and your own
   Claude settings, allow rules, hooks and MCP servers are not loaded, nor the directory's. There is

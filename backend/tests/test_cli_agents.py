@@ -295,14 +295,14 @@ def test_read_only_offers_the_read_tools_and_nothing_that_writes_or_runs():
     assert CLAUDE.argv("claude", turn) == [
         "claude", "-p", "--output-format", "stream-json", "--verbose", "--include-partial-messages",
         "--append-system-prompt-file", "/tmp/p.md", "--permission-mode", "dontAsk",
-        "--restricted", "--strict-mcp-config", "--tools", "Read,Grep,Glob"]
+        "--restricted", "--strict-mcp-config", "--tools", "Read,Grep,Glob,Agent,TaskCreate,TaskUpdate"]
 
 
 def test_edit_adds_the_file_tools_and_still_no_tool_that_runs_commands():
     turn = Turn(system_prompt_file="/tmp/p.md", session_id=SESSION, model="opus", permission=EDIT)
     argv = CLAUDE.argv("claude", turn)
     assert argv[8:] == ["--permission-mode", "acceptEdits", "--restricted", "--strict-mcp-config",
-                        "--tools", "Read,Grep,Glob,Edit,Write,NotebookEdit", "--model", "opus", "--resume", SESSION]
+                        "--tools", "Read,Grep,Glob,Edit,Write,NotebookEdit,Agent,TaskCreate,TaskUpdate", "--model", "opus", "--resume", SESSION]
 
 
 @pytest.mark.parametrize("permission", [READ_ONLY, EDIT])
@@ -454,7 +454,7 @@ async def test_run_spawns_the_cli_streams_events_and_hands_off(settings, fake):
     assert Path(call["cwd"]).resolve() == settings.workspace_root.resolve()
     assert call["argv"][:5] == ["-p", "--output-format", "stream-json", "--verbose", "--include-partial-messages"]
     assert call["argv"][call["argv"].index("--permission-mode") + 1] == "dontAsk" and "--resume" not in call["argv"]
-    assert call["argv"][call["argv"].index("--tools") + 1] == "Read,Grep,Glob" and "--restricted" in call["argv"]
+    assert call["argv"][call["argv"].index("--tools") + 1] == "Read,Grep,Glob,Agent,TaskCreate,TaskUpdate" and "--restricted" in call["argv"]
     assert "[You] (new): @eng please build it" in call["stdin"]
     assert "You are Eng (@eng)" in call["system_prompt"] and "@rev (Rev)" in call["system_prompt"]
     assert "inside the Claude Code CLI" in call["system_prompt"]

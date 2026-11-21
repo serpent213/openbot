@@ -27,10 +27,13 @@ from openbot.runtime.cli_agents.patch import claude_patch
 # explicit tool list: no tool that runs commands, the settings files and MCP servers ignored (which also
 # keeps the working directory's hooks and .mcp.json out, since `claude -p` shows no trust dialog), and the
 # file tools confined to the working directory. bypassPermissions is deliberately not mapped.
+# Agent and the task tools add no reach: a subagent gets the same tool list (checked with 2.1.323, where
+# it had no Bash), and tasks are only a plan the run log shows as the bot's todo list.
 _RESTRICTED = ("--restricted", "--strict-mcp-config", "--tools")
+_PLANNING = "Agent,TaskCreate,TaskUpdate"
 _PERMISSION_ARGS = {
-    READ_ONLY: ("--permission-mode", "dontAsk", *_RESTRICTED, "Read,Grep,Glob"),
-    EDIT: ("--permission-mode", "acceptEdits", *_RESTRICTED, "Read,Grep,Glob,Edit,Write,NotebookEdit"),
+    READ_ONLY: ("--permission-mode", "dontAsk", *_RESTRICTED, f"Read,Grep,Glob,{_PLANNING}"),
+    EDIT: ("--permission-mode", "acceptEdits", *_RESTRICTED, f"Read,Grep,Glob,Edit,Write,NotebookEdit,{_PLANNING}"),
 }
 _UNKNOWN_SESSION = re.compile(r"no conversation found with session id|session .{0,80} not found|--resume requires a valid session",
                               re.IGNORECASE)
