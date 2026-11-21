@@ -1,7 +1,10 @@
 # Plan: syntax highlighting, edit diffs and a richer run log in the web UI
 
-Status (2026-11-21): WP1-WP6 done (openbot 2faeb62..24133fb, openbot-pi 378bca0). WP6 was
-built without Pierre, see the decision table. WP7-WP9 open.
+Status (2026-11-21): WP1-WP7 done. WP6 was built without Pierre, see the decision table.
+WP7 left reasoning out: real captures showed Claude Code 2.1.323's print mode streams only empty
+thinking blocks, Codex only a heading (and only with `model_reasoning_summary`), Pi with Haiku none.
+They also showed that Claude's plan now comes from `TaskCreate`/`TaskUpdate` and its subagent tool
+is `Agent`, and that Pi 1.5.2 has no parent id on tool events. WP8 partly done, WP9 open.
 
 Written 2026-11-13 against the fork at `2a81cec`
 (`git.teralink.net/self/openbot`), the plugin `openbot-pi` at `cfd6eb4`, and Pi 1.5.0 as

@@ -1,8 +1,10 @@
-import type { BusEvent, Message, Run, RunDetail, RunEvent, ThreadDetail, TodoList, Waiter } from "../api/types";
+import type { BusEvent, Message, Run, RunDetail, RunEvent, ThreadDetail, TodoList, ToolProgress, Waiter } from "../api/types";
 
-export interface ThreadState { threadId?: string; title?: string; messages: Message[]; runs: Record<string, Run>; runEvents: Record<string, RunEvent[]>; streaming: Record<string, string>; waiters: Waiter[]; todos: TodoList[]; }
+/** `progress` holds what running tool calls reported so far, by run and call id. It is live only:
+ * the backend never stores it, and a call's entry goes once its result arrives. */
+export interface ThreadState { threadId?: string; title?: string; messages: Message[]; runs: Record<string, Run>; runEvents: Record<string, RunEvent[]>; streaming: Record<string, string>; progress: Record<string, Record<string, ToolProgress>>; waiters: Waiter[]; todos: TodoList[]; }
 
-export const emptyThreadState = (threadId?: string): ThreadState => ({ threadId, messages: [], runs: {}, runEvents: {}, streaming: {}, waiters: [], todos: [] });
+export const emptyThreadState = (threadId?: string): ThreadState => ({ threadId, messages: [], runs: {}, runEvents: {}, streaming: {}, progress: {}, waiters: [], todos: [] });
 
 const sortMsgs = (ms: Message[]) => [...ms].sort((a, b) => a.created_at.localeCompare(b.created_at) || a.id.localeCompare(b.id));
 
@@ -79,8 +81,9 @@ export function reduceThreadEvent(state: ThreadState, e: BusEvent): ThreadState 
     case "run.updated": {
       const run: Run = e.data;
       const streaming = { ...state.streaming };
-      if (run.status !== "running") delete streaming[run.id];
-      return { ...state, runs: { ...state.runs, [run.id]: run }, streaming };
+      const progress = { ...state.progress };
+      if (run.status !== "running") { delete streaming[run.id]; delete progress[run.id]; }
+      return { ...state, runs: { ...state.runs, [run.id]: run }, streaming, progress };
     }
     case "waiters.updated":
       // Same thread only: the SSE subscription filters, but the reducer is also the last line of
@@ -93,11 +96,23 @@ export function reduceThreadEvent(state: ThreadState, e: BusEvent): ThreadState 
       if (d.type === "text_delta") {
         return { ...state, streaming: { ...state.streaming, [d.run_id]: (state.streaming[d.run_id] ?? "") + d.payload.delta } };
       }
+      if (d.type === "tool_progress") {
+        const callId = d.payload?.tool_call_id;
+        if (typeof callId !== "string") return state;
+        const calls = state.progress[d.run_id] ?? {};
+        return { ...state, progress: { ...state.progress, [d.run_id]: { ...calls, [callId]: { ...calls[callId], ...d.payload } } } };
+      }
       const list = state.runEvents[d.run_id] ?? [];
       if (list.some((x) => x.id === d.id)) return state;
       const streaming = { ...state.streaming };
       if (d.type === "text") delete streaming[d.run_id];
-      return { ...state, runEvents: { ...state.runEvents, [d.run_id]: [...list, d].sort((a, b) => a.seq - b.seq) }, streaming };
+      let progress = state.progress;
+      const done = d.type === "tool_result" ? d.payload?.tool_call_id : undefined;
+      if (typeof done === "string" && state.progress[d.run_id]?.[done]) {
+        const { [done]: _finished, ...rest } = state.progress[d.run_id];
+        progress = { ...state.progress, [d.run_id]: rest };
+      }
+      return { ...state, runEvents: { ...state.runEvents, [d.run_id]: [...list, d].sort((a, b) => a.seq - b.seq) }, streaming, progress };
     }
     default:
       return state;

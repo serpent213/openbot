@@ -33,6 +33,18 @@ describe("toolView", () => {
     // Codex file changes
     ["file_change", { changes: [{ path: "a.py", kind: "update" }, { path: "b.py" }] },
       { kind: "files", changes: [{ path: "a.py", kind: "update" }, { path: "b.py", kind: "change" }] }],
+    // Claude Code subagents, the web, MCP and plans
+    ["Agent", { description: "Read a.py", subagent_type: "general-purpose", prompt: "…" }, { kind: "agent", description: "Read a.py", agent: "general-purpose" }],
+    ["Task", { prompt: "Find the bug\nin detail" }, { kind: "agent", description: "Find the bug" }],
+    ["WebSearch", { query: "nixos 26.05" }, { kind: "web", query: "nixos 26.05" }],
+    ["web_search", { query: "q" }, { kind: "web", query: "q" }],  // Codex
+    ["WebFetch", { url: "https://example.org/a", prompt: "summary" }, { kind: "fetch", url: "https://example.org/a" }],
+    ["mcp__linear__save_issue", { title: "x" }, { kind: "mcp", server: "linear", tool: "save_issue" }],
+    ["TodoWrite", { todos: [{ content: "Read", status: "completed", activeForm: "Reading" }, { content: "Fix" }] },
+      { kind: "todos", items: [{ content: "Read", status: "completed" }, { content: "Fix", status: "pending" }] }],
+    ["todo_write", { todos: [{ content: "a", status: "in_progress" }] }, { kind: "todos", items: [{ content: "a", status: "in_progress" }] }],
+    ["TaskCreate", { subject: "Run it", activeForm: "Running" }, { kind: "task", text: "add “Run it”" }],
+    ["TaskUpdate", { taskId: "1", status: "in_progress" }, { kind: "task", text: "#1 → in progress" }],
   ])("%s %j", (name, args, view) => {
     expect(toolView(name, args)).toMatchObject(view);
   });
@@ -41,7 +53,8 @@ describe("toolView", () => {
     ["bash", {}], ["bash", { command: 3 }], ["read", { offset: 1 }], ["write", { path: "a" }],
     ["edit", { path: "a", edits: [{ oldText: "a" }] }], ["edit", { path: "a", edits: [] }], ["Edit", { old_string: "a", new_string: "b" }],
     ["file_change", { changes: "a.py" }], ["file_change", { changes: [{ kind: "add" }] }], ["grep", {}],
-    ["mcp__linear__save", { id: 1 }], ["bash", null], ["read", "a.py"], ["edit", [1, 2]],
+    ["bash", null], ["read", "a.py"], ["edit", [1, 2]], ["Agent", {}], ["WebFetch", { url: "javascript:alert(1)" }],
+    ["TodoWrite", { todos: [{ status: "pending" }] }], ["TaskUpdate", { taskId: "1" }], ["TaskCreate", {}], ["mcp__", {}],
   ])("falls back to generic for %s %j", (name, args) => {
     expect(toolView(name, args)).toEqual({ kind: "generic" });
   });

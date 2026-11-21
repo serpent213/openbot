@@ -42,7 +42,7 @@ export default function MessageList({ state, participants, onRunLoaded, iconByAc
             {m.hop > 0 && <span className="text-faint">hop {m.hop}</span>}
             {m.metadata?.interrupted === true && <span className="text-warn" title="The run was stopped before this reply was finished">interrupted</span>}
           </div>
-          {run && <RunCard run={run} events={eventsFor(run.id)} streaming={state.streaming[run.id]} botName={botName(run.actor_id)} />}
+          {run && <RunCard run={run} events={eventsFor(run.id)} streaming={state.streaming[run.id]} progress={state.progress[run.id]} botName={botName(run.actor_id)} />}
           <MarkdownContent content={m.content} />
           {messageImages(m).length > 0 && <div className="mt-2 flex flex-wrap gap-2">{messageImages(m).map((a, i) => <figure key={`${m.id}:${i}`} className="m-0"><img src={a.url} alt={`image attached to message by ${m.sender_name}`} className="max-h-40 rounded-ui border border-line" />{a.name && <figcaption className="mt-0.5 max-w-40 truncate text-[11px] text-faint">{a.name}</figcaption>}</figure>)}</div>}
           {run?.status === "waiting_human" && <InterruptCard run={run} botName={botName(run.actor_id)} />}
@@ -58,7 +58,7 @@ export default function MessageList({ state, participants, onRunLoaded, iconByAc
       if (!hasContent && (r.status === "queued" || r.status === "running")) {
         return <BotBusyIndicator key={r.id} botName={botName(r.actor_id) ?? "bot"} icon={iconByActor?.[r.actor_id]} />;
       }
-      return <div key={r.id} className="message-sheet message-assistant flex gap-3"><Avatar name={botName(r.actor_id) ?? "bot"} kind="bot" icon={iconByActor?.[r.actor_id]} /><div className="min-w-0 flex-1 space-y-1"><div className="message-meta"><span className="font-medium text-fg">{botName(r.actor_id) ?? "bot"}</span><span className="text-faint">{r.status.replace("_", " ")}</span></div><RunCard run={r} events={events} streaming={stream} />{r.status === "waiting_human" && <InterruptCard run={r} botName={botName(r.actor_id)} />}</div></div>;
+      return <div key={r.id} className="message-sheet message-assistant flex gap-3"><Avatar name={botName(r.actor_id) ?? "bot"} kind="bot" icon={iconByActor?.[r.actor_id]} /><div className="min-w-0 flex-1 space-y-1"><div className="message-meta"><span className="font-medium text-fg">{botName(r.actor_id) ?? "bot"}</span><span className="text-faint">{r.status.replace("_", " ")}</span></div><RunCard run={r} events={events} streaming={stream} progress={state.progress[r.id]} />{r.status === "waiting_human" && <InterruptCard run={r} botName={botName(r.actor_id)} />}</div></div>;
     })}
     {state.messages.length === 0 && active.length === 0 && (
       <EmptyState>

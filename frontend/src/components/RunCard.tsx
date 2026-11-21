@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { Api } from "../api/client";
 import { usageLabel } from "../lib/usageLabel";
-import type { Run, RunEvent } from "../api/types";
+import type { Run, RunEvent, ToolProgress } from "../api/types";
 import { Badge, Button, Dialog, ErrorText, IconButton, type BadgeTone } from "./ui";
 import { ChevronDownIcon, ChevronRightIcon, ExternalIcon, NotepadIcon } from "./icons";
 import ToolCall from "./runlog/ToolCall";
@@ -15,7 +15,19 @@ const tone = (s: string): BadgeTone => (s === "completed" ? "green" : s === "fai
  * The run log under a bot's message: what it said while working and every tool it called, as a
  * transcript. Tool calls read like shell lines, with the result folded beneath (runlog/ToolCall).
  */
-export default function RunCard({ run, events, streaming, botName }: { run: Run; events: RunEvent[]; streaming?: string; botName?: string | null }) {
+const noticeTone: Record<string, string> = { info: "text-faint", warn: "text-warn", error: "text-danger" };
+const noticeMark: Record<string, string> = { info: "ⓘ", warn: "⚠", error: "✕" };
+
+/** One line for something the agent's CLI reported: a compaction, a retry, a denied permission. */
+function Notice({ event }: { event: RunEvent }) {
+  const level = String(event.payload.level ?? "info");
+  return <p className={`flex gap-2 px-1.5 py-0.5 leading-relaxed ${noticeTone[level] ?? noticeTone.info}`} data-notice={level}>
+    <span className="w-3 shrink-0 select-none text-center" aria-hidden>{noticeMark[level] ?? noticeMark.info}</span>
+    <span className="min-w-0 break-words">{String(event.payload.text ?? "")}</span>
+  </p>;
+}
+
+export default function RunCard({ run, events, streaming, progress, botName }: { run: Run; events: RunEvent[]; streaming?: string; progress?: Record<string, ToolProgress>; botName?: string | null }) {
   // Always collapsed by default regardless of run status; the user clicks to expand.
   const active = ACTIVE.includes(run.status);
   const [open, setOpen] = useState(false);
@@ -42,7 +54,18 @@ export default function RunCard({ run, events, streaming, botName }: { run: Run;
   const padText = pad.data?.content ?? "";
   // Events arrive sorted by seq; group contiguous text events and build a chronological list of content blocks.
   const results = new Map<unknown, RunEvent>(events.filter((e) => e.type === "tool_result").map((e) => [e.payload.tool_call_id, e] as const));
-  const toolCalls = events.filter((e) => e.type === "tool_call").length;
+  // A subagent's calls nest under the call that started it; a parent missing from the run leaves them on top.
+  const calls = events.filter((e) => e.type === "tool_call");
+  const callIds = new Set(calls.map((e) => e.payload.id));
+  const parentOf = (e: RunEvent) => (callIds.has(e.payload.parent_id) && e.payload.parent_id !== e.payload.id ? e.payload.parent_id : undefined);
+  const childrenOf = new Map<unknown, RunEvent[]>();
+  calls.forEach((e) => { const parent = parentOf(e); if (parent !== undefined) childrenOf.set(parent, [...(childrenOf.get(parent) ?? []), e]); });
+  const toolCalls = calls.filter((e) => parentOf(e) === undefined).length;
+  const nested = calls.length - toolCalls;
+  const renderCall = (e: RunEvent, depth: number): React.ReactNode =>
+    <ToolCall key={e.payload.id ?? e.id} call={e} result={results.get(e.payload.id)} progress={progress?.[e.payload.id]}>
+      {depth < 6 ? (childrenOf.get(e.payload.id) ?? []).map((child) => renderCall(child, depth + 1)) : null}
+    </ToolCall>;
   const failed = [...results.values()].filter((r) => r.payload.status === "error").length;
   /** Render a chronological transcript: text blocks interleaved with tool calls. */
   const body: React.ReactNode[] = [];
@@ -52,8 +75,10 @@ export default function RunCard({ run, events, streaming, botName }: { run: Run;
       if (content.trim()) {
         body.push(<pre key={e.id} className="whitespace-pre-wrap font-sans text-[13.5px] leading-relaxed text-fg">{content}</pre>);
       }
-    } else if (e.type === "tool_call") {
-      body.push(<ToolCall key={e.payload.id ?? e.id} call={e} result={results.get(e.payload.id)} />);
+    } else if (e.type === "tool_call" && parentOf(e) === undefined) {
+      body.push(renderCall(e, 0));
+    } else if (e.type === "notice" && String(e.payload.text ?? "").trim()) {
+      body.push(<Notice key={e.id} event={e} />);
     }
   }
   return (
@@ -62,7 +87,7 @@ export default function RunCard({ run, events, streaming, botName }: { run: Run;
         <button type="button" className="flex min-w-0 flex-1 items-center gap-2 text-left" onClick={toggle} aria-expanded={open}>
           {open ? <ChevronDownIcon className="h-3.5 w-3.5 shrink-0 text-faint" /> : <ChevronRightIcon className="h-3.5 w-3.5 shrink-0 text-faint" />}
           <Badge tone={tone(run.status)} pulse={run.status === "running"}>{run.status.replace("_", " ")}</Badge>
-          <span className="whitespace-nowrap text-muted">{toolCalls} tool call{toolCalls === 1 ? "" : "s"}{failed > 0 && <span className="text-danger"> · {failed} failed</span>}</span>
+          <span className="whitespace-nowrap text-muted">{toolCalls} tool call{toolCalls === 1 ? "" : "s"}{nested > 0 && <span className="text-faint"> · +{nested} in subagents</span>}{failed > 0 && <span className="text-danger"> · {failed} failed</span>}</span>
           {usageLabel(run) && <span className="hidden truncate text-faint sm:inline" title="prompt + completion tokens for this run">{usageLabel(run)}</span>}
         </button>
         {run.langsmith_run_id && (

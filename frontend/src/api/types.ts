@@ -17,6 +17,8 @@ export interface Interrupt { kind: "question" | "approval"; question?: string; a
 export interface Run { id: string; actor_id: string; thread_id: string; status: string; interrupt: Interrupt | null; error: string | null; langsmith_run_id: string | null; prompt_tokens?: number | null; completion_tokens?: number | null; cache_read_tokens?: number | null; cache_write_tokens?: number | null; reasoning_tokens?: number | null; total_tokens?: number | null; cost_usd?: number | null; model_calls?: number | null; created_at: string; started_at: string | null; finished_at: string | null; }
 export interface RunEvent { id: string; run_id: string; seq: number; type: string; payload: Record<string, any>; created_at: string; }
 export interface RunDetail extends Run { events: RunEvent[]; }
+/** What a running tool call reported so far (a live `tool_progress` bus event, never stored). */
+export interface ToolProgress { tool_call_id: string; content?: string; label?: string; elapsed_s?: number; }
 /** A bot with queued, unpicked mail in this thread (see the backend WaiterOut schema). */
 export interface Waiter { actor_id: string; handle: string | null; name: string | null; position: number; count: number; queue_len: number; }
 /** One item on a bot's todo list (see the backend TodoItemOut schema). */

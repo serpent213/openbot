@@ -6,7 +6,7 @@ import { act } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import RunCard from "./RunCard";
 import { Api } from "../api/client";
-import type { Run, RunEvent } from "../api/types";
+import type { Run, RunEvent, ToolProgress } from "../api/types";
 
 vi.mock("../api/client", () => ({ Api: { getBotScratchpad: vi.fn() } }));
 
@@ -18,12 +18,12 @@ const runWith = (actor_id: string): Run => ({ ...run, actor_id });
 const ev = (seq: number, type: string, payload: Record<string, unknown>): RunEvent =>
   ({ id: `e${seq}`, run_id: "r", seq, type, payload, created_at: "2026-01-01T00:00:00Z" });
 
-const render = (events: RunEvent[], r: Run = run) => {
+const render = (events: RunEvent[], r: Run = run, progress?: Record<string, ToolProgress>) => {
   const container = document.createElement("div");
   document.body.appendChild(container);
   const root = createRoot(container);
   const qc = new QueryClient();
-  act(() => root.render(<QueryClientProvider client={qc}><RunCard run={r} events={events} botName="Engineer" /></QueryClientProvider>));
+  act(() => root.render(<QueryClientProvider client={qc}><RunCard run={r} events={events} progress={progress} botName="Engineer" /></QueryClientProvider>));
   return { container, cleanup: () => { act(() => root.unmount()); container.remove(); } };
 };
 
@@ -158,10 +158,10 @@ describe("RunCard tool views", () => {
     cleanup();
   });
 
-  it("shows unknown tools by name with their arguments", () => {
+  it("shows MCP tools by server and tool, with their arguments", () => {
     const { container, cleanup } = render([ev(1, "tool_call", { id: "m", name: "mcp__linear__save", args: { id: 7 } })]);
     open(container);
-    expect(summaries(container)).toEqual(['$mcp__linear__save({"id":7})']);
+    expect(summaries(container)).toEqual(['$linear · save({"id":7})']);
     expect(container.textContent).toContain('"id": 7');
     cleanup();
   });
@@ -191,6 +191,67 @@ describe("RunCard tool views", () => {
     expect(container.textContent).toContain("no line numbers");
     const body = container.querySelector("details > div")!;
     expect(body.firstElementChild?.textContent).toBe("error: old_string not found");
+    cleanup();
+  });
+});
+
+describe("RunCard subagents, progress and notices", () => {
+  beforeEach(() => { vi.mocked(Api.getBotScratchpad).mockResolvedValue({ content: "", updated_at: null }); });
+  const expand = (container: HTMLElement) => act(() => (container.querySelector("button[aria-expanded]") as HTMLButtonElement).click());
+  const topSummaries = (container: HTMLElement) =>
+    [...container.querySelectorAll("details")].filter(d => !d.parentElement?.closest("details")).map(d => d.querySelector("summary")?.textContent?.trim());
+
+  it("nests a subagent's calls under the call that started it", () => {
+    const { container, cleanup } = render([
+      ev(1, "tool_call", { id: "ag", name: "Agent", args: { description: "Read a.py", subagent_type: "general-purpose", prompt: "Read it" } }),
+      ev(2, "tool_call", { id: "r", name: "Read", args: { file_path: "a.py" }, parent_id: "ag" }),
+      ev(3, "tool_result", { tool_call_id: "r", name: "Read", status: "success", content: "1\tx = 1", parent_id: "ag" }),
+      ev(4, "tool_result", { tool_call_id: "ag", name: "Agent", status: "success", content: "It sets x." }),
+      ev(5, "tool_call", { id: "orphan", name: "Bash", args: { command: "ls" }, parent_id: "gone" }),
+    ]);
+    expect(container.textContent).toContain("2 tool calls · +1 in subagents");
+    expand(container);
+    expect(topSummaries(container)).toEqual(["$subagent Read a.py · 1 call", "$ls"]);
+    const agent = container.querySelector("details")!;
+    expect(agent.querySelector(":scope details summary")?.textContent).toBe("$read a.py");
+    expect(agent.textContent).toContain("It sets x.");
+    cleanup();
+  });
+
+  it("shows live output and elapsed time until the result arrives", () => {
+    const running: Run = { ...run, status: "running" };
+    const calls = [ev(1, "tool_call", { id: "b", name: "bash", args: { command: "make" } }), ev(2, "tool_call", { id: "s", name: "Agent", args: { description: "Check" } })];
+    const { container, cleanup } = render(calls, running, {
+      b: { tool_call_id: "b", content: "\x1b[1mbuilding\x1b[0m\n" }, s: { tool_call_id: "s", label: "Reading a.py", elapsed_s: 75 },
+    });
+    expand(container);
+    expect(container.textContent).toContain("building");
+    expect(container.textContent).not.toContain("\x1b");
+    expect(topSummaries(container)[1]).toBe("$subagent Check · Reading a.py");
+    expect(container.textContent).toContain("Reading a.py · 1 min 15 s");
+    cleanup();
+  });
+
+  it("shows notices as lines in the log", () => {
+    const { container, cleanup } = render([
+      ev(1, "notice", { level: "info", kind: "compaction", text: "Context compacted automatically" }),
+      ev(2, "notice", { level: "warn", kind: "retry", text: "API request failed (529), retrying" }),
+      ev(3, "notice", { level: "error", kind: "rate_limit", text: "" }),
+    ]);
+    expand(container);
+    expect([...container.querySelectorAll("[data-notice]")].map(n => [n.getAttribute("data-notice"), n.textContent])).toEqual([
+      ["info", "ⓘContext compacted automatically"], ["warn", "⚠API request failed (529), retrying"]]);
+    expect(container.textContent).not.toContain("No tool calls.");
+    cleanup();
+  });
+
+  it("shows a plan as a checklist", () => {
+    const { container, cleanup } = render([ev(1, "tool_call", { id: "t", name: "TodoWrite", args: { todos: [
+      { content: "Read", status: "completed" }, { content: "Fix", status: "in_progress" }] } })]);
+    expand(container);
+    container.querySelectorAll("details").forEach(d => { d.open = true; });
+    expect(topSummaries(container)).toEqual(["$plan 1/2 done"]);
+    expect([...container.querySelectorAll("li")].map(l => l.textContent)).toEqual(["✓Read", "▸Fix"]);
     cleanup();
   });
 });

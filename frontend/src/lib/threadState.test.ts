@@ -70,4 +70,18 @@ describe("threadState", () => {
     expect(missedRunEnds(s, detail([run("r3", "waiting_human")]))).toEqual(["r1"]);
     expect(missedRunEnds(s, detail([run("r1", "running"), run("r3", "waiting_human")]))).toEqual([]);
   });
+  it("keeps live tool progress until the call's result or the run's end", () => {
+    let s = emptyThreadState("t");
+    const progress = (payload: Record<string, unknown>) => ({ event: "run.event", thread_id: "t", data: { run_id: "r1", type: "tool_progress", payload } });
+    s = reduceThreadEvent(s, progress({ tool_call_id: "a", content: "one" }));
+    s = reduceThreadEvent(s, progress({ tool_call_id: "a", elapsed_s: 3 }));
+    s = reduceThreadEvent(s, progress({ tool_call_id: "b", content: "x" }));
+    s = reduceThreadEvent(s, progress({ content: "no id" }));
+    expect(s.progress).toEqual({ r1: { a: { tool_call_id: "a", content: "one", elapsed_s: 3 }, b: { tool_call_id: "b", content: "x" } } });
+    expect(s.runEvents.r1).toBeUndefined();  // never stored as an event
+    s = reduceThreadEvent(s, { event: "run.event", thread_id: "t", data: { id: "e1", run_id: "r1", seq: 1, type: "tool_result", payload: { tool_call_id: "a" }, created_at: "" } });
+    expect(Object.keys(s.progress.r1)).toEqual(["b"]);
+    s = reduceThreadEvent(s, { event: "run.updated", thread_id: "t", data: run("r1", "completed") });
+    expect(s.progress.r1).toBeUndefined();
+  });
 });

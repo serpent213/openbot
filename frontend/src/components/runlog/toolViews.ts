@@ -13,6 +13,12 @@ export type ToolView =
   | { kind: "edit"; path: string; edits: Edit[]; patch?: string }
   | { kind: "search"; tool: string; pattern: string; where?: string }
   | { kind: "files"; changes: { path: string; kind: string }[] }
+  | { kind: "agent"; description: string; agent?: string }
+  | { kind: "web"; query: string }
+  | { kind: "fetch"; url: string }
+  | { kind: "mcp"; server: string; tool: string }
+  | { kind: "todos"; items: { content: string; status: string }[] }
+  | { kind: "task"; text: string }
   | { kind: "generic" };
 
 type Args = Record<string, unknown>;
@@ -81,8 +87,39 @@ export function toolView(name: string, rawArgs: unknown): ToolView {
         ? { kind: "files", changes: changes.map(c => ({ path: (c as Args).path as string, kind: str((c as Args).kind) ?? "change" })) }
         : { kind: "generic" };
     }
-    default:
-      return { kind: "generic" };
+    case "agent": case "task": {  // Claude Code's subagent tool (named Task before 2.1)
+      const description = first(args, "description") ?? first(args, "prompt")?.split("\n")[0];
+      return description ? { kind: "agent", description, agent: str(args.subagent_type) } : { kind: "generic" };
+    }
+    case "websearch": case "web_search": {
+      const query = str(args.query);
+      return query ? { kind: "web", query } : { kind: "generic" };
+    }
+    case "webfetch": case "web_fetch": {
+      const url = str(args.url);
+      return url && /^https?:\/\//i.test(url) ? { kind: "fetch", url } : { kind: "generic" };
+    }
+    case "todowrite": case "todo_write": {
+      const list = Array.isArray(args.todos) ? args.todos : null;
+      const items = list?.map(t => (t && typeof t === "object" ? { content: str((t as Args).content), status: str((t as Args).status) ?? "pending" } : null));
+      return items && items.every(i => i?.content !== undefined)
+        ? { kind: "todos", items: items as { content: string; status: string }[] }
+        : { kind: "generic" };
+    }
+    case "taskcreate": {
+      const subject = str(args.subject);
+      return subject ? { kind: "task", text: `add “${subject}”` } : { kind: "generic" };
+    }
+    case "taskupdate": {
+      const id = str(args.taskId) ?? (num(args.taskId) !== undefined ? String(args.taskId) : undefined);
+      const change = str(args.status) ?? (str(args.subject) ? `“${args.subject}”` : undefined);
+      return id && change ? { kind: "task", text: `#${id} → ${change.replace("_", " ")}` } : { kind: "generic" };
+    }
+    default: {
+      // MCP tools as Claude Code names them, and as the Codex adapter does: mcp__<server>__<tool>.
+      const mcp = /^mcp__(.+?)__(.+)$/.exec(name);
+      return mcp ? { kind: "mcp", server: mcp[1], tool: mcp[2] } : { kind: "generic" };
+    }
   }
 }
 
