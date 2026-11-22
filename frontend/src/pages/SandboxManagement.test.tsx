@@ -59,7 +59,7 @@ it("uses linked settings sections and only fetches the selected section", async 
   expect(el.textContent).not.toContain("Active database location");
   const picker = el.querySelector<HTMLSelectElement>('select[aria-label="Settings section"]')!;
   await act(async () => { picker.value = "credentials"; picker.dispatchEvent(new Event("change", { bubbles: true })); });
-  await until(() => !!button("Add credential"));
+  await until(() => !!button("Add variable"));
 });
 
 it("renames metadata without changing a resource or binding", async () => {
@@ -85,13 +85,15 @@ it("credential selection is a draft until explicitly saved", async () => {
   expect(attach).toHaveBeenCalledWith("box", ["key"]);
 });
 
-it("creates a write-only environment secret and clears the input after success", async () => {
+it("creates a write-only environment secret and drops the input after success", async () => {
   const create = vi.spyOn(Api, "createSandboxCredential").mockResolvedValue(credentials[0]);
   await mount("credentials");
+  await until(() => !!button("Add variable"));
+  await act(async () => button("Add variable").click());
   await input("Credential name", "Exa"); await input("Credential target", "EXA_API_KEY"); await input("Secret value", "fake-secret");
   expect(el.querySelector<HTMLInputElement>('input[aria-label="Secret value"]')!.type).toBe("password");
   await act(async () => el.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })));
-  await until(() => el.querySelector<HTMLInputElement>('input[aria-label="Secret value"]')!.value === "");
+  await until(() => !el.querySelector('input[aria-label="Secret value"]'));
   expect(create).toHaveBeenCalledWith({ name: "Exa", target: "EXA_API_KEY", kind: "env", value: "fake-secret" });
   expect(el.textContent).not.toContain("fake-secret");
   expect(localStorage.length).toBe(0);
