@@ -67,6 +67,18 @@ describe("service worker security and lifecycle", () => {
     await sw.lifecycle("message", { data: { type: "ACTIVATE_UPDATE" } });
     expect(sw.skipWaiting).toHaveBeenCalledOnce();
   });
+  it("tells a page whether its entry script belongs to this build", async () => {
+    const sw = worker();
+    const ask = async (path: string) => {
+      const postMessage = vi.fn();
+      await sw.lifecycle("message", { data: { type: "HAS_ENTRY", path }, ports: [{ postMessage }] });
+      return postMessage.mock.calls[0]?.[0];
+    };
+    expect(await ask("/assets/app-abcdefgh.js")).toBe(true);
+    expect(await ask("/assets/app-01234567.js")).toBe(false);
+    await sw.lifecycle("message", { data: { type: "HAS_ENTRY", path: "/x" } });  // no port: ignored
+    expect(sw.skipWaiting).not.toHaveBeenCalled();
+  });
   it("falls back to public shell for offline navigation, but does not cache navigation responses", async () => {
     const sw = worker();
     await sw.lifecycle("install");

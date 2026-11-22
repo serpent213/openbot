@@ -85,9 +85,14 @@ An explicit **Reload to update** confirmation warns about unsaved forms/images a
 non-persisted text. The approving window reloads after activation; other open windows
 are offered a reload rather than forced to discard work. One previous build cache is
 retained for older tabs; tabs spanning several deployments may need a manual reload.
+A plain reload already fetches the new page from the network while the new worker
+still waits. The page then asks that worker whether its entry script belongs to the
+worker's build (`HAS_ENTRY`); if it does, the page activates it without a banner,
+because there is nothing left to update. Older tabs still see the offer.
 Only OpenBot's own `openbot-shell-*` caches are cleaned. Failed installs leave the
-previous working version alone. Resume checks for updates are throttled to once per
-minute. There is no service worker registration in Electron or Vite dev.
+previous working version alone. Updates are checked on resume and every ten minutes
+while the tab is visible, at most once per minute. There is no service worker
+registration in Electron or Vite dev.
 
 ## Verification and rollout
 

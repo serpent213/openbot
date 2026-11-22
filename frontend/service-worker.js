@@ -29,6 +29,8 @@ self.addEventListener("activate", (event) => {
 });
 self.addEventListener("message", (event) => {
   if (event.data?.type === "ACTIVATE_UPDATE") event.waitUntil(self.skipWaiting());
+  // A page asks whether it already runs this build (a reload fetches the new page while this worker waits).
+  if (event.data?.type === "HAS_ENTRY") event.ports?.[0]?.postMessage(PRECACHE.includes(event.data.path));
 });
 
 self.addEventListener("fetch", (event) => {
