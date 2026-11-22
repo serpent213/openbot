@@ -1,5 +1,6 @@
 import { forwardRef, type ComponentProps, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from "react";
 import { backendUnavailableMessage, isUnavailableErrorText } from "../lib/backendFallback";
+import { buttonClass, type ButtonSize, type ButtonVariant } from "./buttonClass";
 
 /* ── Form controls ─────────────────────────────────────────────────────────────
    Mono, flat, hairline. Focus is the accent border plus a 1px ring, never a thick glow. */
@@ -10,23 +11,16 @@ export const Textarea = (p: TextareaHTMLAttributes<HTMLTextAreaElement>) => <tex
 export const Select = (p: SelectHTMLAttributes<HTMLSelectElement>) => <select {...p} className={`${control} h-9 ${p.className ?? ""}`} />;
 
 /* ── Buttons ───────────────────────────────────────────────────────────────── */
-const variants = {
-  primary: "border-accent bg-accent text-on-accent hover:border-accent-strong hover:bg-accent-strong",
-  secondary: "border-line bg-transparent text-fg hover:border-line-strong hover:bg-sunken",
-  danger: "border-danger/40 bg-transparent text-danger hover:border-danger hover:bg-danger/10",
-  ghost: "border-transparent bg-transparent text-muted hover:bg-sunken hover:text-fg",
-};
-const sizes = { md: "h-9 px-3 text-[13px]", sm: "h-7 px-2 text-xs" };
-export type ButtonProps = ComponentProps<"button"> & { variant?: keyof typeof variants; size?: keyof typeof sizes };
+export type ButtonProps = ComponentProps<"button"> & { variant?: ButtonVariant; size?: ButtonSize };
 export const Button = ({ variant = "primary", size = "md", className = "", ...p }: ButtonProps) =>
-  <button type={p.type ?? "button"} {...p} className={`inline-flex shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-ui border font-medium leading-none transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${variants[variant]} ${sizes[size]} ${className}`} />;
+  <button type={p.type ?? "button"} {...p} className={`${buttonClass(variant, size)} ${className}`} />;
 
 /** A square button holding only an icon. Always give it an aria-label. */
 export const IconButton = ({ className = "", size = "md", ...p }: ComponentProps<"button"> & { size?: "md" | "sm" }) =>
   <button type={p.type ?? "button"} {...p} className={`inline-flex shrink-0 items-center justify-center rounded-ui border border-transparent text-muted transition-colors hover:bg-sunken hover:text-fg disabled:cursor-not-allowed disabled:opacity-50 ${size === "sm" ? "h-7 w-7" : "h-9 w-9"} ${className}`} />;
 
 /* ── Text & structure ──────────────────────────────────────────────────────── */
-export const Field = ({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) => (
+export const Field = ({ label, hint, children }: { label: string; hint?: ReactNode; children: ReactNode }) => (
   <label className="block space-y-1.5">
     <span className="block text-xs font-medium text-muted">{label}</span>
     {children}
@@ -49,6 +43,12 @@ export const SectionTitle = ({ children, className = "" }: { children: ReactNode
 /** Prose helper text: set in the sans, muted. */
 export const Hint = ({ children, className = "" }: { children: ReactNode; className?: string }) =>
   <p className={`font-sans text-[13px] leading-relaxed text-muted ${className}`}>{children}</p>;
+/** Code inside prose: a command, a placeholder syntax, a file name in a sentence. */
+export const Code = ({ children }: { children: ReactNode }) =>
+  <code className="rounded-ui border border-line bg-sunken px-1 text-[11px]">{children}</code>;
+/** A boxed note that must not be skimmed past: a risk (warn) or a consequence that cannot be undone (danger). */
+export const Callout = ({ tone = "warn", children, className = "", ...p }: ComponentProps<"p"> & { tone?: "warn" | "danger" }) =>
+  <p {...p} className={`rounded-ui border border-l-2 px-3 py-2 font-sans text-xs leading-relaxed text-fg ${tone === "warn" ? "border-warn/40 border-l-warn bg-warn/[0.06]" : "border-danger/40 border-l-danger bg-danger/[0.06]"} ${className}`}>{children}</p>;
 export const Kbd = ({ children }: { children: ReactNode }) =>
   <kbd className="inline-block rounded-ui border border-line bg-sunken px-1 text-[10px] leading-4 text-muted">{children}</kbd>;
 /** An empty screen is an invitation to act: say what belongs here and how to get it. */
@@ -71,6 +71,9 @@ export const Badge = ({ children, tone = "zinc", pulse = false }: { children: Re
     {children}
   </span>
 );
+/** A plain label without status, such as the sandboxes a credential is attached to. Status words use Badge. */
+export const Tag = ({ children }: { children: ReactNode }) =>
+  <span className="inline-flex items-center whitespace-nowrap rounded-ui border border-line px-1.5 py-px text-[11px] leading-4 text-muted">{children}</span>;
 export const Spinner = ({ className = "" }: { className?: string }) =>
   <span role="progressbar" aria-label="Loading" className={`inline-block h-3.5 w-3.5 animate-spin rounded-full border-2 border-line border-t-accent ${className}`} />;
 export const ErrorText = ({ error }: { error: unknown }) => {

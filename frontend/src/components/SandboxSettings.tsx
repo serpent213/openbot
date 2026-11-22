@@ -64,7 +64,10 @@ function SandboxRow({ box, credentials, enabled }: { box: Sandbox; credentials?:
       <Hint>Active work will be cancelled. Provider tokens are not revoked and past external effects are not undone. Named credentials remain stored centrally and attached files will be provisioned again on the next run.</Hint>
       <Input aria-label="Confirm sandbox name" placeholder={`Type ${box.name} to confirm`} value={confirmation} onChange={(e) => setConfirmation(e.target.value)} />
       <ErrorText error={clear.error} />
-      <Button variant="danger" disabled={clear.isPending || clear.isError || !available || confirmation !== box.name} onClick={() => clear.mutate()}>{clear.isPending ? "Clearing…" : "Confirm clear home"}</Button>
+      <div className="flex justify-end gap-2">
+        <Button variant="secondary" disabled={clear.isPending} onClick={() => setClearMode(null)}>Cancel</Button>
+        <Button variant="danger" disabled={clear.isPending || clear.isError || !available || confirmation !== box.name} onClick={() => clear.mutate()}>{clear.isPending ? "Clearing…" : "Confirm clear home"}</Button>
+      </div>
     </Dialog>}
   </Card>;
 }

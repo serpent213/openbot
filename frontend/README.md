@@ -5,7 +5,7 @@ The React and TypeScript UI runs in the browser through Vite or inside the optio
 ## Layout
 
 - `src/pages/`: route-level screens for bots, threads, inbox, settings, and schedules.
-- `src/components/`: shared UI, including the controls and status primitives in `ui.tsx`.
+- `src/components/`: shared UI, including the controls and status primitives in `ui.tsx`. [UI patterns](../docs/ui-patterns.md) explains when to use which, and the patterns built from them.
 - `src/api/`: backend client, event stream, and API types.
 - `src/lib/`: client-side state and helpers. `src/index.css` defines semantic theme tokens used by components.
 - `electron/`: desktop main process (`main.cjs`), preload bridge (`preload.cjs`), and packaged `app://openbot` scheme (`scheme.cjs`).

@@ -189,3 +189,27 @@ it.each([true, false])("browser API key persistence reports storage failures (su
   expect(notice()).toContain(success ? "API key saved in this browser" : "Could not save the API key");
   expect(localStorage.getItem("openbot_api_key")).toBe(success ? "secret" : null);
 });
+
+it("adds external actors in a dialog and deletes them only after confirmation", async () => {
+  const actor = { id: "a1", kind: "external", handle: "ci", name: "CI", webhook_url: null } as unknown as import("../api/types").Actor;
+  const create = vi.spyOn(Api, "createActor").mockResolvedValue(actor);
+  const remove = vi.spyOn(Api, "deleteActor").mockResolvedValue(undefined);
+  vi.spyOn(Api, "listActors").mockResolvedValue([actor]);
+  qc.setQueryData(["actors"], [actor]);
+  await mount("/settings/integrations");
+  expect(el.querySelector("form")).toBeNull();
+  await click(button("Add actor"));
+  const dialog = el.querySelector('[role="dialog"]')!;
+  const [handle, name] = dialog.querySelectorAll<HTMLInputElement>("input");
+  await input(handle, "ci"); await input(name, "CI");
+  await act(async () => dialog.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })));
+  await until(() => !el.querySelector('[role="dialog"]'));
+  expect(create).toHaveBeenCalledWith({ handle: "ci", name: "CI", webhook_url: null, webhook_secret: null });
+  vi.stubGlobal("confirm", vi.fn(() => false));
+  await click(el.querySelector<HTMLButtonElement>('[aria-label="Delete @ci"]')!);
+  expect(remove).not.toHaveBeenCalled();
+  vi.stubGlobal("confirm", vi.fn(() => true));
+  await click(el.querySelector<HTMLButtonElement>('[aria-label="Delete @ci"]')!);
+  await until(() => remove.mock.calls.length === 1);
+  vi.unstubAllGlobals();
+});

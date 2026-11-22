@@ -1,4 +1,5 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useSaveMutation } from "../lib/saveNotifications";
 import { useState } from "react";
 import { Api, api } from "../api/client";
 import { Button, Card, ErrorText, Field, Hint, Input, SectionTitle, Select, Textarea } from "./ui";
@@ -27,12 +28,11 @@ function SettingsForm({ plugin, path, document: doc }: { plugin: string; path: s
   const qc = useQueryClient();
   const [draft, setDraft] = useState<Record<string, unknown>>({});
   const [parseError, setParseError] = useState<Error | null>(null);
-  const [saved, setSaved] = useState(false);
-  const save = useMutation({
+  const save = useSaveMutation({
     mutationFn: () => api<Document>(path, { method: doc.error ? "PUT" : "PATCH", json: { expected_revision: doc.revision, value: draft } }),
-    onSuccess: result => { qc.setQueryData(["plugin-settings", path], result); setDraft({}); setSaved(true); },
-  });
-  function change(name: string, value: unknown) { setDraft(d => ({ ...d, [name]: value })); setSaved(false); }
+    onSuccess: result => { qc.setQueryData(["plugin-settings", path], result); setDraft({}); },
+  }, "Plugin settings saved");
+  function change(name: string, value: unknown) { setDraft(d => ({ ...d, [name]: value })); }
   return <Card className="space-y-3">
     <SectionTitle>Plugin: {plugin}</SectionTitle>
     {doc.error && <p role="alert" className="text-sm text-danger">{doc.error}</p>}
@@ -63,7 +63,6 @@ function SettingsForm({ plugin, path, document: doc }: { plugin: string; path: s
     <div className="flex gap-2">
       <Button type="button" disabled={save.isPending || !!parseError || (!doc.error && !Object.keys(draft).length)} onClick={() => save.mutate()}>{doc.error ? "Replace settings" : "Save plugin settings"}</Button>
       <Button type="button" variant="secondary" onClick={() => { setDraft({}); setParseError(null); save.reset(); qc.invalidateQueries({ queryKey: ["plugin-settings", path] }); }}>Reload</Button>
-      {saved && <Hint>Saved</Hint>}
     </div>
   </Card>;
 }

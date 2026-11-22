@@ -242,7 +242,8 @@ export default {
 
 Pages use unique, single-segment paths. Core adds navigation and document titles.
 The SDK exports the authenticated `request` function, `Api`, identity access,
-`useBusEvents`, common UI components and types. `request(path, { actor: true })`
+`useBusEvents`, the UI components from `ui.tsx` and types. Use them as described
+in [UI patterns](ui-patterns.md), so plugin pages look like the rest of the app. `request(path, { actor: true })`
 adds the selected operator identity header when needed. Text from tools, pages,
 or stored data must not be treated as trusted model instructions.
 

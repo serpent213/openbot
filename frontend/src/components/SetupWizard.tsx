@@ -3,7 +3,7 @@ import { useState } from "react";
 import { Api } from "../api/client";
 import type { SetupStatus } from "../api/types";
 import { CHAT_CHOICES, KEY_LABEL, initialWizardState, validateWizard, wizardPayload, type EmbeddingChoice, type WizardState } from "../lib/setup";
-import { Button, ErrorText, Hint, Input } from "./ui";
+import { Button, ErrorText, Field, Hint, Input } from "./ui";
 
 /** One entry in the two-step progress list: the current step is filled with the accent, the rest outlined. */
 function Step({ n, current, label }: { n: 1 | 2; current: 1 | 2; label: string }) {
@@ -58,21 +58,21 @@ export default function SetupWizard({ status, onDone }: { status: SetupStatus; o
             </div>
             {state.chat === "ollama" ? (
               <div className="space-y-2">
-                <Input value={state.ollamaUrl} placeholder="Ollama base URL" onChange={(e) => set("ollamaUrl", e.target.value)} />
+                <Field label="Ollama base URL"><Input value={state.ollamaUrl} placeholder="http://localhost:11434" onChange={(e) => set("ollamaUrl", e.target.value)} /></Field>
                 {fieldError(errors.ollamaUrl)}
-                <Input value={state.ollamaModel} placeholder="Model, for example llama3.1 or qwen3" onChange={(e) => set("ollamaModel", e.target.value)} />
+                <Field label="Model" hint={<>The model must already be pulled (<code>ollama pull &lt;model&gt;</code>) and should support tool calling.</>}>
+                  <Input value={state.ollamaModel} placeholder="llama3.1 or qwen3" onChange={(e) => set("ollamaModel", e.target.value)} />
+                </Field>
                 {fieldError(errors.ollamaModel)}
-                <Hint className="text-xs">The model must already be pulled (<code>ollama pull &lt;model&gt;</code>) and should support tool calling.</Hint>
               </div>
             ) : (
               <div className="space-y-2">
-                <Input type="password" value={state.apiKey} placeholder={`${KEY_LABEL[state.chat]} API key`} autoComplete="off" onChange={(e) => set("apiKey", e.target.value)} />
+                <Field label={`${KEY_LABEL[state.chat]} API key`}><Input type="password" value={state.apiKey} autoComplete="off" onChange={(e) => set("apiKey", e.target.value)} /></Field>
                 {fieldError(errors.apiKey)}
                 {state.chat === "openrouter" && (
-                  <>
-                    <Input value={state.botModel} placeholder="Default model, for example z-ai/glm-5.3-flash" onChange={(e) => set("botModel", e.target.value)} />
-                    <Hint className="text-xs">The OpenRouter model every bot uses unless it pins its own. Cheap and capable is a good start.</Hint>
-                  </>
+                  <Field label="Default model" hint="The OpenRouter model every bot uses unless it pins its own. Cheap and capable is a good start.">
+                    <Input value={state.botModel} placeholder="z-ai/glm-5.3-flash" onChange={(e) => set("botModel", e.target.value)} />
+                  </Field>
                 )}
               </div>
             )}
@@ -100,21 +100,21 @@ export default function SetupWizard({ status, onDone }: { status: SetupStatus; o
             </div>
             {state.embeddings === "openrouter" && state.chat !== "openrouter" && (
               <div className="space-y-1">
-                <Input type="password" value={state.openrouterKeyForEmbeddings} placeholder="OpenRouter API key" autoComplete="off" onChange={(e) => set("openrouterKeyForEmbeddings", e.target.value)} />
+                <Field label="OpenRouter API key"><Input type="password" value={state.openrouterKeyForEmbeddings} autoComplete="off" onChange={(e) => set("openrouterKeyForEmbeddings", e.target.value)} /></Field>
                 {fieldError(errors.openrouterKeyForEmbeddings)}
               </div>
             )}
             {state.embeddings === "openai" && state.chat !== "openai" && (
               <div className="space-y-1">
-                <Input type="password" value={state.openaiKeyForEmbeddings} placeholder="OpenAI API key" autoComplete="off" onChange={(e) => set("openaiKeyForEmbeddings", e.target.value)} />
+                <Field label="OpenAI API key"><Input type="password" value={state.openaiKeyForEmbeddings} autoComplete="off" onChange={(e) => set("openaiKeyForEmbeddings", e.target.value)} /></Field>
                 {fieldError(errors.openaiKeyForEmbeddings)}
               </div>
             )}
             {state.embeddings === "ollama" && (
               <div className="space-y-1">
-                {state.chat !== "ollama" && <Input value={state.ollamaUrl} placeholder="Ollama base URL" onChange={(e) => set("ollamaUrl", e.target.value)} />}
+                {state.chat !== "ollama" && <Field label="Ollama base URL"><Input value={state.ollamaUrl} placeholder="http://localhost:11434" onChange={(e) => set("ollamaUrl", e.target.value)} /></Field>}
                 {fieldError(errors.ollamaUrl)}
-                <Input value={state.ollamaEmbeddingModel} placeholder="Embedding model" onChange={(e) => set("ollamaEmbeddingModel", e.target.value)} />
+                <Field label="Embedding model"><Input value={state.ollamaEmbeddingModel} placeholder="nomic-embed-text" onChange={(e) => set("ollamaEmbeddingModel", e.target.value)} /></Field>
               </div>
             )}
             <ErrorText error={save.error} />

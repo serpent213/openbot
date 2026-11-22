@@ -75,7 +75,7 @@ export default function NewThreadControl({ collapsed = false }: { collapsed?: bo
         <ChevronDownIcon className="h-3.5 w-3.5" />
       </button>
       {open && (
-        <div className="absolute right-0 top-full z-20 mt-1 min-w-full overflow-hidden rounded-ui border border-line bg-surface p-1 shadow-[0_12px_30px_-12px_rgb(0_0_0/0.6)]" role="menu" aria-label="New thread options">
+        <div className="absolute right-0 top-full z-20 mt-1 min-w-full overflow-hidden rounded-ui border border-line bg-surface p-1 shadow-[0_12px_32px_-12px_rgb(0_0_0/0.45)]" role="menu" aria-label="New thread options">
           <button
             type="button"
             role="menuitem"

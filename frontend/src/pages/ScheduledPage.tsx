@@ -1,6 +1,7 @@
 import { useState } from "react";
 import type { FormEvent } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useSaveMutation } from "../lib/saveNotifications";
 import { Api } from "../api/client";
 import type { RecurringSchedule } from "../api/client";
 import { describeCron, presetCron, presets, weekdays, type Preset } from "../lib/cronPresets";
@@ -17,12 +18,12 @@ export default function ScheduledPage() {
   const actors = useQuery({ queryKey: ["actors"], queryFn: Api.listActors });
   const threadTitle = (id: string) => { const t = threads.data?.find(t => t.id === id); return t ? t.title || t.id : id; };
   const handle = (id: string) => actors.data?.find(a => a.id === id)?.handle ?? "unknown";
-  return <main className="mx-auto flex max-w-4xl flex-col gap-6 p-4 sm:p-6" aria-labelledby="scheduled-title">
-    <div><PageTitle><span id="scheduled-title">Scheduled messages</span></PageTitle>
+  return <div className="mx-auto flex max-w-4xl flex-col gap-6">
+    <div><PageTitle>Scheduled messages</PageTitle>
       <Hint>Messages posted later by @cron, once or on a repeating rule. Bots can schedule too when they have the tools.</Hint></div>
     <Recurring threads={threads.data ?? []} threadTitle={threadTitle} handle={handle} refresh={() => qc.invalidateQueries({ queryKey: ["recurring"] })} />
     <OneTime threads={threads.data ?? []} threadTitle={threadTitle} refresh={() => qc.invalidateQueries({ queryKey: ["scheduled"] })} />
-  </main>;
+  </div>;
 }
 
 type Threads = { id: string; title: string }[];
@@ -47,10 +48,10 @@ function Recurring({ threads, threadTitle, handle, refresh }: {
   const cron = presetCron(preset, time || "00:00", weekday, custom);
   const preview = useQuery({ queryKey: ["recurring-preview", cron, timezone], queryFn: () => Api.previewRecurring(cron, timezone),
     enabled: !!cron && !!timezone, retry: false });
-  const create = useMutation({ mutationFn: () => Api.createRecurring({ thread_id: threadId, content: content.trim(), cron, timezone, to: [] }),
-    onSuccess: () => { setContent(""); refresh(); } });
-  const update = useMutation({ mutationFn: ({ id, paused }: { id: string; paused: boolean }) => Api.updateRecurring(id, { paused }), onSuccess: refresh, onError: refresh });
-  const remove = useMutation({ mutationFn: Api.deleteRecurring, onSuccess: refresh, onError: refresh });
+  const create = useSaveMutation({ mutationFn: () => Api.createRecurring({ thread_id: threadId, content: content.trim(), cron, timezone, to: [] }),
+    onSuccess: () => { setContent(""); refresh(); } }, "Schedule created");
+  const update = useSaveMutation({ mutationFn: ({ id, paused }: { id: string; paused: boolean }) => Api.updateRecurring(id, { paused }), onSuccess: refresh, onError: refresh }, "Schedule updated");
+  const remove = useSaveMutation({ mutationFn: Api.deleteRecurring, onSuccess: refresh, onError: refresh }, "Schedule deleted");
   const submit = (event: FormEvent) => { event.preventDefault(); if (threadId && content.trim() && cron) create.mutate(); };
   const zoneField = <Field label="Timezone"><Input required value={timezone} onChange={e => setTimezone(e.target.value.trim())} /></Field>;
   return <section className="flex flex-col gap-3" aria-label="Recurring messages">
@@ -121,9 +122,9 @@ function OneTime({ threads, threadTitle, refresh }: { threads: Threads; threadTi
   const [threadId, setThreadId] = useState("");
   const [content, setContent] = useState("");
   const [at, setAt] = useState(() => localInput(new Date(Date.now() + 10 * 60_000)));
-  const cancel = useMutation({ mutationFn: Api.cancelScheduled, onSuccess: refresh });
-  const create = useMutation({ mutationFn: () => Api.createScheduled({ thread_id: threadId, content: content.trim(), due_at: new Date(at).toISOString(), to: [] }),
-    onSuccess: () => { setContent(""); refresh(); } });
+  const cancel = useSaveMutation({ mutationFn: Api.cancelScheduled, onSuccess: refresh }, "Scheduled message cancelled");
+  const create = useSaveMutation({ mutationFn: () => Api.createScheduled({ thread_id: threadId, content: content.trim(), due_at: new Date(at).toISOString(), to: [] }),
+    onSuccess: () => { setContent(""); refresh(); } }, "Message scheduled");
   const submit = (event: FormEvent) => { event.preventDefault(); if (threadId && content.trim() && at) create.mutate(); };
   return <section className="flex flex-col gap-3" aria-label="One-time messages">
     <SectionTitle>One-time</SectionTitle>
@@ -135,6 +136,7 @@ function OneTime({ threads, threadTitle, refresh }: { threads: Threads; threadTi
       <div><Button type="submit" disabled={create.isPending}>Schedule</Button></div>
     </form></Card>
     <ErrorText error={q.error || cancel.error} />
+    {q.data?.length === 0 && <EmptyState>No one-time messages yet.</EmptyState>}
     {q.data?.map(j => <article key={j.id} className="rounded-ui border border-line bg-surface p-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <Badge tone={j.status === "delivered" ? "green" : j.status === "failed" ? "red" : j.status === "pending" ? "blue" : "zinc"}>{j.status}</Badge>
@@ -143,7 +145,7 @@ function OneTime({ threads, threadTitle, refresh }: { threads: Threads; threadTi
       <p className="mt-2 whitespace-pre-wrap break-words font-sans text-sm">{j.content}</p>
       <p className="mt-1 text-xs text-muted">{threadTitle(j.thread_id)} · attempts {j.attempts}{j.recurring_id && " · from a recurring schedule"}</p>
       {j.last_error && <p className="mt-2 text-xs text-danger">{j.last_error}</p>}
-      {j.status === "pending" && <Button className="mt-3" size="sm" variant="secondary" onClick={() => cancel.mutate(j.id)}>Cancel</Button>}
+      {j.status === "pending" && <Button className="mt-3" size="sm" variant="secondary" disabled={cancel.isPending} onClick={() => cancel.mutate(j.id)}>Cancel</Button>}
     </article>)}
   </section>;
 }

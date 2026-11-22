@@ -3,7 +3,7 @@ import { useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { Api } from "../api/client";
 import Avatar from "../components/Avatar";
-import { Button, Card, EmptyState, ErrorText, Field, Input, PageTitle, SectionTitle, Select, Spinner } from "../components/ui";
+import { Button, Callout, Card, EmptyState, ErrorText, Field, Input, PageTitle, SectionTitle, Select, Spinner } from "../components/ui";
 import { FolderIcon } from "../components/icons";
 import { parseTs } from "../lib/time";
 import { initialPickerPath, normalizeWorkingDirectory } from "../lib/workingDirectory";
@@ -65,9 +65,9 @@ export default function ThreadsPage() {
             {inventory.data.host_execution_allowed && <option value="host">Host — unrestricted</option>}
           </Select>
         </Field>}
-        {(target.host_execution || inventory.data?.enabled === false) && <p role="note" className="rounded-ui border border-danger p-3 text-xs text-danger">
+        {(target.host_execution || inventory.data?.enabled === false) && <Callout role="note" tone="danger">
           Host — unrestricted: tools and coding CLIs run as the controller account, with its filesystem and service access. This is not necessarily Unix root. Bot-global memory and scratchpad semantics apply.
-        </p>}
+        </Callout>}
         <Field label="Title" hint="Optional. Without one, the thread is titled with its start time. After the first three messages, the default bot renames it from the conversation.">
           <Input placeholder="What is this thread about?" value={title} onChange={(e) => setTitle(e.target.value)} />
         </Field>

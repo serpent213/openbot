@@ -4,4 +4,5 @@ export { useBusEvents } from "../api/sse";
 export type { Actor, Thread, BusEvent } from "../api/types";
 export type { FrontendPlugin } from "./types";
 export { default as MarkdownContent } from "../components/MarkdownContent";
-export { Button, Dialog, EmptyState, ErrorText, Field, Hint, Input, PageTitle, Select, Spinner, Textarea } from "../components/ui";
+export { buttonClass } from "../components/buttonClass";
+export { Badge, Button, Callout, Card, Code, Dialog, EmptyState, ErrorText, Field, Hint, IconButton, Input, Kbd, PageTitle, SectionTitle, Select, Spinner, Tag, Textarea } from "../components/ui";

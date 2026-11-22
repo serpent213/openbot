@@ -146,7 +146,7 @@ export default function ThreadPage() {
     mutationFn: () => Api.getThread(id, state.messages[0].id),
     onSuccess: (older) => { setState((s) => hydrate(s, older)); setHasMore(older.has_more); },
   });
-  const del = useMutation({ mutationFn: () => Api.deleteThread(id), onSuccess: () => { qc.invalidateQueries({ queryKey: ["threads"] }); nav("/threads"); } });
+  const del = useSaveMutation({ mutationFn: () => Api.deleteThread(id), onSuccess: () => { qc.invalidateQueries({ queryKey: ["threads"] }); nav("/threads"); } }, "Thread deleted");
   const updateDefault = useSaveMutation({
     mutationFn: (default_bot_handle: string) => Api.updateThread(id, { default_bot_handle }),
     onSuccess: () => {
@@ -243,7 +243,7 @@ export default function ThreadPage() {
                 <div role="group" className="flex items-center justify-between gap-3 px-3 py-2 text-[13px] sm:hidden">Default bot
                   {defaultSelect("h-8 max-w-32 px-1.5", true)}
                 </div>
-                <button type="button" role="menuitem" disabled={del.isPending} onClick={() => { setMenuOpen(false); if (window.confirm("Delete thread?")) del.mutate(); }} className="h-9 w-full rounded-ui px-3 text-left text-[13px] text-danger hover:bg-danger/10">Delete thread</button>
+                <button type="button" role="menuitem" disabled={del.isPending} onClick={() => { setMenuOpen(false); if (window.confirm(`Delete “${displayedTitle || "Untitled thread"}”? Its running work stops and it leaves the thread list.`)) del.mutate(); }} className="h-9 w-full rounded-ui px-3 text-left text-[13px] text-danger hover:bg-danger/10">Delete thread</button>
               </div>}
             </div>
           </div>

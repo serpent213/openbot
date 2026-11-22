@@ -1,10 +1,10 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { Api } from "../api/client";
 import type { Bot, BotInput } from "../api/types";
 import { useSaveMutation } from "../lib/saveNotifications";
-import { Button, Card, ErrorText, Field, Hint, Input, PageTitle, SectionTitle, Select, Spinner, Textarea } from "../components/ui";
+import { Button, Callout, Card, ErrorText, Field, Hint, Input, PageTitle, SectionTitle, Select, Spinner, Textarea } from "../components/ui";
 import { ChevronDownIcon, ChevronRightIcon } from "../components/icons";
 import { BOT_ICONS, DEFAULT_BOT_ICON, botIconFor } from "../lib/botIcons";
 import { groupState, groupTools, toggleGroup, toolLabel, unavailableGrants } from "../lib/toolGroups";
@@ -68,7 +68,7 @@ export default function BotEditorPage() {
     },
     onSuccess: (b) => { qc.invalidateQueries({ queryKey: ["bots"] }); qc.invalidateQueries({ queryKey: ["bot", b.id] }); nav(`/bots/${b.id}?tab=settings`); },
   }, isNew ? "Bot created" : "Bot settings saved");
-  const remove = useMutation({ mutationFn: () => Api.deleteBot(id!), onSuccess: () => { qc.invalidateQueries({ queryKey: ["bots"] }); nav("/bots"); } });
+  const remove = useSaveMutation({ mutationFn: () => Api.deleteBot(id!), onSuccess: () => { qc.invalidateQueries({ queryKey: ["bots"] }); nav("/bots"); } }, "Bot deleted");
 
   const set = <K extends keyof BotInput>(k: K, v: BotInput[K]) => setForm((f) => ({ ...f, [k]: v }));
   const toggleTool = (name: string) => setForm((f) => {
@@ -254,7 +254,7 @@ export default function BotEditorPage() {
           <Card className="space-y-3">
             <SectionTitle>Tools</SectionTitle>
             <Hint className="text-xs">Core tools (ask_human, list_bots, memory, history recall) are always available.</Hint>
-            <p className="rounded-ui border border-warn/40 border-l-2 border-l-warn bg-warn/[0.06] px-3 py-2 font-sans text-xs leading-relaxed text-fg"><span className="font-mono text-warn">run_shell</span> can run arbitrary commands with the execution account's permissions. Bound threads use their sandbox worker; Host threads use the controller account and can access its credentials. A bot with shell access is not read-only merely because file-write tools are unselected. Installed Python plugins and bot-management tools are trusted controller code, even in sandbox threads. Plugin authors must use the sandbox-aware process helper when appropriate. Server MCP tools remain unavailable in sandboxes.</p>
+            <Callout><span className="font-mono text-warn">run_shell</span> can run arbitrary commands with the execution account's permissions. Bound threads use their sandbox worker; Host threads use the controller account and can access its credentials. A bot with shell access is not read-only merely because file-write tools are unselected. Installed Python plugins and bot-management tools are trusted controller code, even in sandbox threads. Plugin authors must use the sandbox-aware process helper when appropriate. Server MCP tools remain unavailable in sandboxes.</Callout>
             {tools.data?.errors.map((e) => <p key={e.file} className="text-xs text-danger">{e.file}: {e.error}</p>)}
             <div className="divide-y divide-line">
               {grouped.flat.map((t) => <ToolRow key={t.name} name={t.name} label={t.name} description={t.description} on={form.tool_names.includes(t.name)} approval={form.approval_tools.includes(t.name)} onToggle={() => toggleTool(t.name)} onToggleApproval={() => toggleApproval(t.name)} />)}
@@ -321,7 +321,7 @@ export default function BotEditorPage() {
       <div className="flex gap-2">
         <Button type="submit" disabled={save.isPending}>{isNew ? "Create bot" : "Save"}</Button>
         <Button type="button" variant="secondary" onClick={() => nav("/bots")}>Cancel</Button>
-        {!isNew && <Button type="button" variant="danger" className="ml-auto" onClick={() => confirm("Delete this bot?") && remove.mutate()}>Delete bot</Button>}
+        {!isNew && <Button type="button" variant="danger" className="ml-auto" disabled={remove.isPending} onClick={() => confirm(`Delete @${form.handle}? Its messages stay in their threads; threads that default to it lose their default bot.`) && remove.mutate()}>Delete bot</Button>}
       </div>
     </form>
   );

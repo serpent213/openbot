@@ -3,7 +3,7 @@ import { useState } from "react";
 import { Api } from "../api/client";
 import type { SandboxCredential } from "../api/types";
 import { useSaveMutation } from "../lib/saveNotifications";
-import { Button, Card, Dialog, ErrorText, Field, Hint, Input, SectionTitle, Textarea } from "./ui";
+import { Button, Card, Dialog, ErrorText, Field, Hint, Input, SectionTitle, Tag, Textarea } from "./ui";
 
 type Kind = SandboxCredential["kind"];
 type DialogState = { mode: "add"; kind: Kind } | { mode: "edit"; credential: SandboxCredential };
@@ -48,7 +48,7 @@ export default function CredentialSettings() {
             <span className="flex flex-wrap gap-1">
               {row.sandbox_ids.length === 0 && <span className="text-xs text-faint">not attached</span>}
               {boxes.data
-                ? row.sandbox_ids.map((id) => <span key={id} className="rounded-ui border border-line px-1.5 py-px text-[11px] leading-4 text-muted">{sandboxName.get(id) ?? id}</span>)
+                ? row.sandbox_ids.map((id) => <Tag key={id}>{sandboxName.get(id) ?? id}</Tag>)
                 : row.sandbox_ids.length > 0 && <span className="text-xs text-muted">attached to {row.sandbox_ids.length} sandbox(es)</span>}
             </span>
             <span className="ml-auto flex gap-1">
@@ -93,7 +93,7 @@ function CredentialDialog({ state, onClose, onSaved }: { state: DialogState; onC
     <ErrorText error={create.error ?? update.error} />
     <div className="flex justify-end gap-2">
       <Button type="button" variant="secondary" disabled={pending} onClick={onClose}>Cancel</Button>
-      <Button type="submit" disabled={pending || unchanged}>{existing ? "Save" : `Add ${what}`}</Button>
+      <Button type="submit" disabled={pending || unchanged}>{pending ? "Saving…" : existing ? "Save" : `Add ${what}`}</Button>
     </div>
   </Dialog>;
 }

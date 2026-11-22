@@ -58,7 +58,7 @@ it("requires a choice when no default exists; never selects Host automatically",
   expect(select().value).toBe("");
   expect(button("Create thread").disabled).toBe(true);
   await choose("host");
-  expect(el.querySelector('[role="note"]')?.className).toContain("text-danger");
+  expect(el.querySelector('[role="note"]')?.className).toContain("border-l-danger");
   expect(el.textContent).toContain("not necessarily Unix root");
   await act(async () => { button("Create thread").click(); });
   expect(Api.createThread).toHaveBeenCalledWith(expect.objectContaining({ host_execution: true }));

@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { Api, getApiKey, setApiKey } from "../api/client";
 import type { AppSetting, McpCatalogEntry, McpServer, McpServerInput } from "../api/types";
-import { Badge, Button, Card, Dialog, ErrorText, Field, Hint, Input, PageTitle, SectionTitle, Textarea } from "../components/ui";
+import { Badge, Button, Card, Code, Dialog, ErrorText, Field, Hint, Input, PageTitle, SectionTitle, Select, Spinner, Textarea } from "../components/ui";
 import { ModelPicker } from "../components/ModelPicker";
 import { dismissSaveNotification, notifySave, useSaveMutation } from "../lib/saveNotifications";
 import { formatSettingValue, groupSettings, parseSettingInput, type SettingGroup } from "../lib/appSettings";
@@ -21,7 +21,6 @@ const SECTIONS = { general: "General", providers: "Providers & models", sandboxe
 const MODEL_GROUPS = ["Providers", "Embeddings", "Model routing"];
 
 const emptyExt = { handle: "", name: "", webhook_url: "", webhook_secret: "" };
-const Code = ({ children }: { children: React.ReactNode }) => <code className="rounded-ui border border-line bg-sunken px-1 text-[11px]">{children}</code>;
 
 export default function SettingsPage() {
   const qc = useQueryClient();
@@ -35,11 +34,7 @@ export default function SettingsPage() {
   const [key, setKey] = useState(getApiKey());
   const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({});
   const [keyError, setKeyError] = useState<Error | null>(null);
-  const [ext, setExt] = useState(emptyExt);
-  const createExt = useSaveMutation({
-    mutationFn: () => Api.createActor({ handle: ext.handle, name: ext.name, webhook_url: ext.webhook_url || null, webhook_secret: ext.webhook_secret || null }),
-    onSuccess: () => { qc.invalidateQueries({ queryKey: ["actors"] }); setExt(emptyExt); },
-  }, "External actor added");
+  const [extDialog, setExtDialog] = useState(false);
   const delExt = useSaveMutation({ mutationFn: (id: string) => Api.deleteActor(id), onSuccess: () => qc.invalidateQueries({ queryKey: ["actors"] }) }, "External actor removed");
   const externals = actors.data?.filter((a) => a.kind === "external") ?? [];
   return (
@@ -50,9 +45,9 @@ export default function SettingsPage() {
           {Object.entries(SECTIONS).map(([id, label]) => <Link key={id} to={`/settings/${id}`} aria-current={section === id ? "page" : undefined}
             className={`block rounded-ui px-3 py-2 text-sm ${section === id ? "bg-sunken font-medium text-fg" : "text-muted hover:text-fg"}`}>{label}</Link>)}
         </nav>
-        <select aria-label="Settings section" className="rounded-ui border border-line bg-surface p-2 md:hidden" value={section} onChange={(e) => navigate(`/settings/${e.target.value}`)}>
+        <Select aria-label="Settings section" className="md:hidden" value={section} onChange={(e) => navigate(`/settings/${e.target.value}`)}>
           {Object.entries(SECTIONS).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
-        </select>
+        </Select>
         <div key={section} className="min-w-0 space-y-5">
       {section === "general" && <><RuntimeSettings section="general" /><DatabaseLocationCard /></>}
       {section === "sandboxes" && <SandboxSettings />}
@@ -71,27 +66,25 @@ export default function SettingsPage() {
       </Card></>}
 
       {section === "integrations" && <><RuntimeSettings section="integrations" /><Card className="space-y-3">
-        <SectionTitle>External actors</SectionTitle>
+        <div className="flex items-center justify-between gap-3">
+          <SectionTitle className="flex-1">External actors</SectionTitle>
+          <Button variant="secondary" size="sm" onClick={() => setExtDialog(true)}>Add actor</Button>
+        </div>
         <Hint>External systems post as themselves via the API and receive their inbox by signed webhook.</Hint>
+        <ErrorText error={actors.error ?? delExt.error} />
+        {actors.data && externals.length === 0 && <p className="text-xs text-faint">No external actors yet.</p>}
         <ul className="divide-y divide-line text-[13px]">
           {externals.map((a) => (
-            <li key={a.id} className="flex items-center gap-3 py-2">
-              <span>@{a.handle}</span>
+            <li key={a.id} className="flex flex-wrap items-center gap-2 py-2.5">
+              <span className="font-medium">@{a.handle}</span>
               <span className="font-sans text-muted">{a.name}</span>
               <span className="truncate text-xs text-faint">{a.webhook_url ?? "polling only"}</span>
-              <Button variant="secondary" size="sm" className="ml-auto" onClick={() => delExt.mutate(a.id)} disabled={delExt.isPending}>Delete</Button>
+              <Button variant="danger" size="sm" className="ml-auto" aria-label={`Delete @${a.handle}`} disabled={delExt.isPending}
+                onClick={() => { if (confirm(`Delete @${a.handle}? It can no longer post through the API or receive webhooks.`)) delExt.mutate(a.id); }}>Delete</Button>
             </li>
           ))}
-          {externals.length === 0 && <li className="py-2 text-xs text-faint">None yet.</li>}
         </ul>
-        <ErrorText error={delExt.error} />
-        <form className="grid gap-3 sm:grid-cols-2" onSubmit={(e) => { e.preventDefault(); createExt.mutate(); }}>
-          <Field label="Handle"><Input value={ext.handle} onChange={(e) => setExt({ ...ext, handle: e.target.value })} pattern="[a-z0-9_\-]{2,32}" required /></Field>
-          <Field label="Name"><Input value={ext.name} onChange={(e) => setExt({ ...ext, name: e.target.value })} required /></Field>
-          <Field label="Webhook URL (optional)"><Input value={ext.webhook_url} onChange={(e) => setExt({ ...ext, webhook_url: e.target.value })} /></Field>
-          <Field label="Webhook secret (optional)"><Input value={ext.webhook_secret} onChange={(e) => setExt({ ...ext, webhook_secret: e.target.value })} /></Field>
-          <div className="space-y-2 sm:col-span-2"><ErrorText error={createExt.error} /><Button type="submit" variant="secondary" disabled={createExt.isPending}>Add external actor</Button></div>
-        </form>
+        {extDialog && <ExternalActorDialog onClose={() => setExtDialog(false)} onSaved={() => { setExtDialog(false); qc.invalidateQueries({ queryKey: ["actors"] }); }} />}
       </Card></>}
 
       {section === "tools" && <ToolsCard tools={tools} openGroups={openGroups} setOpenGroups={setOpenGroups} />}
@@ -156,15 +149,15 @@ function ToolsCard({ tools, openGroups, setOpenGroups }: { tools: ReturnType<typ
                   <span className="ml-auto text-faint">{expanded ? <ChevronDownIcon className="h-3.5 w-3.5" /> : <ChevronRightIcon className="h-3.5 w-3.5" />}</span>
                 </button>
                 {expanded && (
-                  <div className="ml-6 mt-1 divide-y divide-line/60">
+                  <ul className="ml-6 mt-1 divide-y divide-line/60">
                     {g.tools.map((t) => (
-                      <li key={t.name} className="flex flex-wrap items-baseline gap-x-3 py-1.5 text-[13px] list-none">
+                      <li key={t.name} className="flex flex-wrap items-baseline gap-x-3 py-1.5 text-[13px]">
                         <span>{toolLabel(g.server, t.name)}</span>
                         <span className="min-w-0 flex-1 font-sans text-xs text-muted">{t.description}</span>
                         <span className="text-[11px] text-faint">{t.source}</span>
                       </li>
                     ))}
-                  </div>
+                  </ul>
                 )}
               </div>
             );
@@ -194,7 +187,7 @@ function DatabaseLocationCard() {
     <Card className="space-y-2">
       <SectionTitle>Database</SectionTitle>
       <Hint>Active database location</Hint>
-      {location.isLoading ? <p className="font-mono text-xs text-muted">Loading…</p> :
+      {location.isLoading ? <Spinner /> :
         location.data ? <p className="break-all font-mono text-xs text-fg">{location.data.location}</p> :
           <ErrorText error={location.error} />}
     </Card>
@@ -400,7 +393,7 @@ function McpCatalog({ installed, onInstalled }: { installed: McpServer[]; onInst
       {selected.compatibility.map((note) => <p key={note} className="text-xs text-warn">{note}</p>)}
       <Hint>Added disabled. Edit configuration before enabling: Enable starts a connection automatically and may execute third-party code. Existing installs must be disabled and edited or explicitly removed and re-added; catalog changes do not migrate them.</Hint>
       <ErrorText error={install.error} />
-      <div className="flex justify-end"><Button type="submit" disabled={selected.status !== "template" || install.isPending || !name.trim() || installed.some((s) => s.name === name.trim())}>{selected.status !== "template" ? "Unavailable" : install.isPending ? "Adding…" : "Add disabled server"}</Button></div>
+      <div className="flex justify-end gap-2"><Button type="button" variant="secondary" onClick={() => setSelected(null)}>Cancel</Button><Button type="submit" disabled={selected.status !== "template" || install.isPending || !name.trim() || installed.some((s) => s.name === name.trim())}>{selected.status !== "template" ? "Unavailable" : install.isPending ? "Adding…" : "Add disabled server"}</Button></div>
     </Dialog>}
   </div>;
 }
@@ -452,37 +445,41 @@ function McpServerDialog({ server, onClose, onSaved }: { server?: McpServer; onC
       <div role="tablist" className="inline-flex self-start rounded-ui border border-line p-0.5">{tab("http", "Remote (HTTPS)")}{tab("stdio", "Local (command)")}</div>
       {!editing && (
         <div className="space-y-1">
-          <Input value={name} placeholder="Name" autoFocus onChange={(e) => setName(e.target.value)} />
-          <Hint className="text-xs">Shown in the servers list; tools appear as <Code>{name.trim() || "name"}__tool</Code>.</Hint>
+          <Field label="Name" hint={<>Shown in the servers list; tools appear as <Code>{name.trim() || "name"}__tool</Code>.</>}>
+            <Input value={name} placeholder="Name" autoFocus onChange={(e) => setName(e.target.value)} />
+          </Field>
           {fieldError(errors.name)}
         </div>
       )}
       {transport === "http" ? (
         <>
           <div className="space-y-1">
-            <Input value={url} placeholder="MCP server URL" autoFocus={editing} onChange={(e) => setUrl(e.target.value)} />
-            <Hint className="text-xs">The HTTPS address where the server accepts MCP requests, for example https://mcp.example.com/mcp.</Hint>
+            <Field label="URL" hint="The HTTPS address where the server accepts MCP requests, for example https://mcp.example.com/mcp.">
+              <Input value={url} placeholder="MCP server URL" autoFocus={editing} onChange={(e) => setUrl(e.target.value)} />
+            </Field>
             {fieldError(errors.url)}
           </div>
           <div className="space-y-1">
-            <Textarea rows={2} value={headers} placeholder={"Authorization=Bearer ${LINEAR_KEY}"} onChange={(e) => setHeaders(e.target.value)} />
-            <Hint className="text-xs">Optional headers, one <Code>Name=value</Code> per line. Leave a masked value as is to keep it. Without an Authorization header the server is asked to authorize with OAuth.</Hint>
+            <Field label="Headers (optional)" hint={<>One <Code>Name=value</Code> per line. Leave a masked value as is to keep it. Without an Authorization header the server is asked to authorize with OAuth.</>}>
+              <Textarea rows={2} value={headers} placeholder={"Authorization=Bearer ${LINEAR_KEY}"} onChange={(e) => setHeaders(e.target.value)} />
+            </Field>
             {fieldError(kv.error)}
           </div>
         </>
       ) : (
         <>
           <div className="space-y-1">
-            <Input value={command} placeholder="Command, for example npx" autoFocus={editing} onChange={(e) => setCommand(e.target.value)} />
+            <Field label="Command"><Input value={command} placeholder="Command, for example npx" autoFocus={editing} onChange={(e) => setCommand(e.target.value)} /></Field>
             {fieldError(errors.command)}
           </div>
-          <Input value={args} placeholder="Arguments, for example -y @modelcontextprotocol/server-github" onChange={(e) => setArgs(e.target.value)} />
+          <Field label="Arguments"><Input value={args} placeholder="Arguments, for example -y @modelcontextprotocol/server-github" onChange={(e) => setArgs(e.target.value)} /></Field>
           <div className="space-y-1">
-            <Textarea rows={2} value={env} placeholder={"GITHUB_TOKEN=${GITHUB_TOKEN}"} onChange={(e) => setEnv(e.target.value)} />
-            <Hint className="text-xs">Environment for the process, one <Code>NAME=value</Code> per line, added to the server's own environment. Leave a masked value as is to keep it.</Hint>
+            <Field label="Environment (optional)" hint={<>One <Code>NAME=value</Code> per line, added to the server's own environment. Leave a masked value as is to keep it.</>}>
+              <Textarea rows={2} value={env} placeholder={"GITHUB_TOKEN=${GITHUB_TOKEN}"} onChange={(e) => setEnv(e.target.value)} />
+            </Field>
             {fieldError(kv.error)}
           </div>
-          <Input value={cwd} placeholder="Working directory (optional)" onChange={(e) => setCwd(e.target.value)} />
+          <Field label="Working directory (optional)"><Input value={cwd} placeholder="Working directory (optional)" onChange={(e) => setCwd(e.target.value)} /></Field>
         </>
       )}
       {editing && (
@@ -516,6 +513,34 @@ function McpServerDialog({ server, onClose, onSaved }: { server?: McpServer; onC
       <div className="flex justify-end gap-2">
         <Button type="button" variant="secondary" onClick={onClose}>Cancel</Button>
         <Button type="submit" disabled={save.isPending || (touched && (Object.keys(errors).length > 0 || !!kv.error))}>{save.isPending ? "Saving…" : editing ? "Save" : "Continue"}</Button>
+      </div>
+    </Dialog>
+  );
+}
+
+function ExternalActorDialog({ onClose, onSaved }: { onClose: () => void; onSaved: () => void }) {
+  const [ext, setExt] = useState(emptyExt);
+  const create = useSaveMutation({
+    mutationFn: () => Api.createActor({ handle: ext.handle, name: ext.name, webhook_url: ext.webhook_url || null, webhook_secret: ext.webhook_secret || null }),
+    onSuccess: onSaved,
+  }, "External actor added");
+  return (
+    <Dialog as="form" title="Add external actor" titleId="external-actor-dialog-title" onClose={() => { if (!create.isPending) onClose(); }}
+      onSubmit={(e) => { e.preventDefault(); create.mutate(); }}>
+      <Field label="Handle" hint="Lowercase letters, digits, _ or -. The system posts and is mentioned as @handle.">
+        <Input value={ext.handle} autoFocus onChange={(e) => setExt({ ...ext, handle: e.target.value })} pattern="[a-z0-9_\-]{2,32}" required />
+      </Field>
+      <Field label="Name"><Input value={ext.name} onChange={(e) => setExt({ ...ext, name: e.target.value })} required /></Field>
+      <Field label="Webhook URL (optional)" hint="Without one, the system polls its inbox through the API.">
+        <Input value={ext.webhook_url} placeholder="https://example.com/openbot" onChange={(e) => setExt({ ...ext, webhook_url: e.target.value })} />
+      </Field>
+      <Field label="Webhook secret (optional)" hint="Signs each webhook delivery.">
+        <Input type="password" autoComplete="new-password" value={ext.webhook_secret} onChange={(e) => setExt({ ...ext, webhook_secret: e.target.value })} />
+      </Field>
+      <ErrorText error={create.error} />
+      <div className="flex justify-end gap-2">
+        <Button type="button" variant="secondary" disabled={create.isPending} onClick={onClose}>Cancel</Button>
+        <Button type="submit" disabled={create.isPending}>{create.isPending ? "Adding…" : "Add actor"}</Button>
       </div>
     </Dialog>
   );

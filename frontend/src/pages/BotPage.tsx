@@ -6,6 +6,7 @@ import type { BotInboxItem } from "../api/types";
 import BotIcon from "../components/BotIcon";
 import { Badge, Button, Card, EmptyState, ErrorText, Hint, Kbd, Spinner, Textarea } from "../components/ui";
 import { ChevronLeftIcon } from "../components/icons";
+import { useSaveMutation } from "../lib/saveNotifications";
 import { hasOpenItems, inboxRowState, purgeSummary } from "../lib/botInbox";
 import { parseTs } from "../lib/time";
 import BotEditorPage from "./BotEditorPage";
@@ -121,10 +122,10 @@ function InboxRow({ item }: { item: BotInboxItem }) {
 function MemoryTab({ botId }: { botId: string }) {
   const qc = useQueryClient();
   const memories = useQuery({ queryKey: ["bot-memories", botId], queryFn: () => Api.listBotMemories(botId) });
-  const remove = useMutation({
+  const remove = useSaveMutation({
     mutationFn: (key: string) => Api.deleteBotMemory(botId, key),
     onSuccess: () => qc.invalidateQueries({ queryKey: ["bot-memories", botId] }),
-  });
+  }, "Memory deleted");
   return (
     <div className="space-y-3">
       <Hint>What this bot has learned about doing its job, shared across every thread it works in. Delete anything that is wrong or only true for one task.</Hint>
@@ -137,7 +138,7 @@ function MemoryTab({ botId }: { botId: string }) {
             <div className="whitespace-pre-wrap font-sans text-[13px] leading-relaxed">{m.content}</div>
             <div className="text-[11px] text-faint">{m.updated_at ? parseTs(m.updated_at).toLocaleString() : ""}</div>
           </div>
-          <Button variant="secondary" size="sm" disabled={remove.isPending} onClick={() => confirm("Delete this memory?") && remove.mutate(m.key)}>Delete</Button>
+          <Button variant="danger" size="sm" disabled={remove.isPending} onClick={() => confirm("Delete this memory? The bot forgets it in every thread.") && remove.mutate(m.key)}>Delete</Button>
         </Card>
       ))}
     </div>
