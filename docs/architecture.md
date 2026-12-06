@@ -357,6 +357,14 @@ the next weeks.
 flushes. Acceptable for now; if reflection becomes load-bearing, persist the pending run ids and
 reflect from checkpoints on start. Size: medium.
 
+**Direction under evaluation.** [The bitter lesson for agent memory](https://hatchery.build/blog/the-bitter-lesson-for-agent-memory)
+(Hatchery, 2026-12-02) reports that an agent searching its own raw event log (full-text search plus
+read-only SQL) matches or beats extract-and-inject memory like ours, with a gap that grows with model
+strength. Openbot already keeps that log (`messages`, `run_events`) but lets a bot search only the
+current thread. Before building G6 item 4, try cross-thread search tools scoped to the bot's own
+threads; see the card "Memory: let bots search their own past threads and run logs" on the Openbot
+development board.
+
 ## 10. Concurrency and consistency
 
 What runs in parallel:
